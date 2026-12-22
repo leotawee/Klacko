@@ -33,7 +33,7 @@
 
 ## Privacy
 
-Thock ดักปุ่มแบบ listen-only เพื่อเลือกเสียง ไม่แก้ไข ไม่บันทึก และไม่ส่งข้อมูลการพิมพ์ออกไปไหน การเชื่อมต่อเน็ตมีเฉพาะตอนดาวน์โหลด sound pack จาก monkeytype.com
+Thock ดักปุ่มแบบ listen-only เพื่อเลือกเสียง ไม่แก้ไข ไม่บันทึก และไม่ส่งข้อมูลการพิมพ์ออกไปไหน การเชื่อมต่อเน็ตมีเฉพาะตอนดาวน์โหลด sound pack จาก GitHub
 
 ## Build จาก source
 
@@ -55,4 +55,16 @@ build/Thock.app/Contents/MacOS/Thock -t
 
 ## เครดิตเสียง
 
-Sound pack มาจาก [Monkeytype](https://github.com/monkeytypegame/monkeytype) สัญญาอนุญาต GPL-3.0 โดย repo นี้ไม่ได้แจกไฟล์เสียงมาด้วย
+Sound pack ดาวน์โหลดจาก repository ของ [Monkeytype](https://github.com/monkeytypegame/monkeytype) (GPL-3.0) โดย repo นี้ไม่ได้แจกไฟล์เสียงมาด้วย
+
+เสียง `nk creams` มาจากการบันทึกของ Glarses ([Monkeytype v1.4.15](https://github.com/monkeytypegame/monkeytype/releases/tag/v1.4.15))
+
+Thock ไม่ใช่โปรเจกต์ของ Monkeytype และไม่มีส่วนเกี่ยวข้องกัน ชื่อสวิตช์และยี่ห้อเป็นของเจ้าของแต่ละราย
+
+## ติดต่อ / ขอให้ลบ
+
+ถ้าคุณเป็นเจ้าของเสียง ชื่อ หรือเนื้อหาใดและต้องการให้ลบหรือแก้ ติดต่อ [contact@meo.in.th](mailto:contact@meo.in.th)
+
+## License
+
+โค้ดของ Thock ใช้ [MIT](LICENSE) ส่วนเสียงเป็นไปตาม license ของเจ้าของ

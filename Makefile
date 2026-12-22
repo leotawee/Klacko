@@ -1,5 +1,5 @@
 LABEL   := io.github.vactuzx-dot.thock
-VERSION := 0.1.1
+VERSION := 0.1.2
 # Must match LSMinimumSystemVersion; without it the build requires the build machine's macOS.
 TARGET  := arm64-apple-macos13.0
 APP     := Thock.app

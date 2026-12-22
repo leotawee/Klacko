@@ -99,3 +99,9 @@
 - **Action:** make install; commit, tag v0.1.1, push (Leo asked).
 - **Result:** one Thock process, legacy daemon bundle and agent removed, minos 13.0. Accessibility grant and real typing not verified yet.
 - **Lesson:** an ad-hoc signed update needs the grant again.
+
+## [00:39] 0.1.2: sound source and license
+
+- **Action:** download from monkeytype GitHub at b03a287 instead of monkeytype.com; MIT LICENSE; disclaimer, credit and contact@meo.in.th in README.
+- **Why:** monkeytype.com terms forbid automated requests.
+- **Mistake:** the earlier design hit monkeytype.com without reading its terms.

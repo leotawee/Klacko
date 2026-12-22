@@ -28,6 +28,10 @@ private let kMenubarPlist = kHome.appendingPathComponent("Library/LaunchAgents/\
 private let kSupport = kHome.appendingPathComponent("Library/Application Support/thock", isDirectory: true)
 private let kPacksDir = kSupport.appendingPathComponent("packs", isDirectory: true)
 private let kPrivacyPane = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility")!
+// Sounds come from Monkeytype's GPL-3.0 repository, never from monkeytype.com (its terms forbid
+// automated requests). Pinned to one commit so a pack cannot change under us.
+private let kSoundsBase = "https://raw.githubusercontent.com/monkeytypegame/monkeytype/"
+    + "b03a2876651ae88743037329418e94128a29a317/frontend/static/sounds/"
 // kDomain is this app's bundle id, so `standard` is the domain the engine reads.
 // (UserDefaults(suiteName:) returns nil for an app's own bundle id.)
 private let prefs = UserDefaults.standard
@@ -84,7 +88,7 @@ private func migrateLegacyDaemon() {
 
 private enum Packs {
     // Monkeytype "play sound on click" ids as of 2026-12; the web app plays
-    // https://monkeytype.com/sounds/click<id>/<n>.wav, n counted from 1.
+    // click<id>/<n>.wav under kSoundsBase, n counted from 1.
     static let monkeytype: [(id: Int, name: String)] = [
         (1, "click"), (2, "beep"), (3, "pop"), (4, "nk creams"), (5, "typewriter"), (6, "osu"),
         (7, "hitmarker"), (14, "fist fight"), (15, "rubber keys"), (16, "fart"),
@@ -453,7 +457,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             let alert = NSAlert()
             alert.messageText = "Download the default sound pack?"
             alert.informativeText = "Thock plays Monkeytype’s “nk creams” recordings: 6 short WAV files "
-                + "downloaded from monkeytype.com. Other packs are in Settings."
+                + "downloaded from Monkeytype’s repository on GitHub. Other packs are in Settings."
             alert.addButton(withTitle: "Download")
             alert.addButton(withTitle: "Not now")
             if alert.runModal() == .alertFirstButtonReturn { settings.downloadDefaultPack() }
@@ -706,7 +710,7 @@ final class SettingsWindowController: NSWindowController {
             prefs.set(current, forKey: "pack")
         }
         morePopup.removeAllItems()
-        morePopup.addItems(withTitles: ["download from monkeytype"] + Packs.monkeytype.map(\.name))
+        morePopup.addItems(withTitles: ["download a monkeytype pack"] + Packs.monkeytype.map(\.name))
         morePopup.selectItem(at: 0)
     }
 
@@ -767,13 +771,13 @@ final class SettingsWindowController: NSWindowController {
         downloading = true
         spin(true)
         DispatchQueue.global(qos: .userInitiated).async {
-            let base = URL(string: "https://monkeytype.com/sounds/click\(pack.id)/")!
+            let base = URL(string: "\(kSoundsBase)click\(pack.id)/")!
             let count = fetchPack(from: base, name: pack.name, into: folder)
             DispatchQueue.main.async {
                 self.downloading = false
                 self.spin(false)
                 self.reloadPacks(select: count > 0 ? folder.lastPathComponent : nil)
-                if count == 0 { self.notice.stringValue = "could not download “\(pack.name)” from monkeytype.com" }
+                if count == 0 { self.notice.stringValue = "could not download “\(pack.name)” from github.com" }
                 else {
                     self.packChanged()
                     self.notice.stringValue = "downloaded \(count) recordings of “\(pack.name)”"
