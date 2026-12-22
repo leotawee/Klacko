@@ -15,6 +15,7 @@
 
 #define _DARWIN_C_SOURCE
 #include "thock.h"
+#include "wav.h"
 #include <ApplicationServices/ApplicationServices.h>
 #include <AudioToolbox/AudioToolbox.h>
 #include <CoreFoundation/CoreFoundation.h>
@@ -121,59 +122,13 @@ static bool default_dir(char *out, size_t cap, const char *packs) {
 
 // ---- audio ----------------------------------------------------------------------
 
-static unsigned le16(const unsigned char *p) { return p[0] | p[1] << 8; }
-static unsigned le32(const unsigned char *p) {
-    return (unsigned)p[0] | p[1] << 8 | p[2] << 16 | (unsigned)p[3] << 24;
-}
-
 static bool load_wav(const char *path, Sound *s) {
     FILE *f = fopen(path, "rb");
     if (!f) { perror(path); return false; }
-    fseek(f, 0, SEEK_END);
-    long n = ftell(f);
-    fseek(f, 0, SEEK_SET);
-    unsigned char *file = malloc(n);
-    bool ok = n > 11 && file && fread(file, 1, n, f) == (size_t)n &&
-              !memcmp(file, "RIFF", 4) && !memcmp(file + 8, "WAVE", 4);
-    fclose(f);
-
-    unsigned ch = 0, bits = 0;
-    bool pcm = false, have_fmt = false, have_data = false;
-    for (size_t o = 12; ok && o + 8 <= (size_t)n;) {
-        const unsigned char *chunk = file + o, *id = chunk;
-        size_t sz = le32(chunk + 4);
-        if (o + 8 + sz > (size_t)n) { ok = false; break; }
-
-        if (!memcmp(id, "fmt ", 4) && sz >= 16) {
-            unsigned tag = le16(chunk + 8), rate = le32(chunk + 12);
-            ch = le16(chunk + 10);
-            bits = le16(chunk + 22);
-            // WAVE_FORMAT_EXTENSIBLE keeps the real format at the start of the sub-format
-            // GUID, 24 bytes into the format body (which begins after the chunk header).
-            if (tag == 0xFFFE && sz >= 40) tag = le16(chunk + 8 + 24);
-            pcm = tag == 1;
-            ok = (pcm || tag == 3) && ch >= 1 && ch <= 2 && (bits == 16 || bits == 32) && rate;
-            if (!ok) break;
-            s->step = rate / OUT_RATE;
-            have_fmt = true;
-        } else if (!memcmp(id, "data", 4)) {
-            if (!have_fmt) { ok = false; break; }
-            s->frames = sz / (ch * bits / 8);
-            s->pcm = malloc(s->frames * 2 * sizeof *s->pcm);
-            ok = s->frames && s->pcm;
-            for (size_t i = 0; ok && i < s->frames * 2; i++) {
-                const unsigned char *p = chunk + 8 + (i / 2 * ch + (ch == 2 ? i % 2 : 0)) * (bits / 8);
-                if (bits == 16) s->pcm[i] = (int16_t)le16(p) / 32768.0f;
-                else if (pcm) s->pcm[i] = (int32_t)le32(p) / 2147483648.0f;
-                else { uint32_t u = le32(p); memcpy(&s->pcm[i], &u, 4); }
-            }
-            have_data = true;
-            break;
-        }
-        o += 8 + sz + (sz & 1);
-    }
-    free(file);
-    return ok && have_data;
+    unsigned rate = 0;
+    if (!wav_read(f, &s->pcm, &s->frames, &rate)) return false;
+    s->step = rate / OUT_RATE;
+    return true;
 }
 
 // One unreadable file must not take the whole engine down: skip it, keep the rest.

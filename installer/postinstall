@@ -7,6 +7,8 @@ for candidate in "$3/Applications/Thock.app" "$2/Applications/Thock.app" /Applic
 done
 [ -n "$app" ] || exit 0
 user=$(stat -f%Su /dev/console)
+# The person at the screen must own the app, or it cannot replace itself on update.
+[ "$(id -u)" = 0 ] && [ -n "$user" ] && [ "$user" != "root" ] && chown -R "$user" "$app"
 if [ "$(id -u)" = 0 ] && [ -n "$user" ] && [ "$user" != "root" ]; then
 	launchctl asuser "$(id -u "$user")" sudo -u "$user" open "$app" 2>/dev/null
 else

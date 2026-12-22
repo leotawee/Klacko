@@ -1,5 +1,7 @@
 LABEL   := io.github.vactuzx-dot.thock
-VERSION := 0.1.2
+VERSION := 0.1.3
+# A stable certificate keeps the Accessibility grant across updates; ad-hoc (-) does not.
+SIGN    := $(shell security find-identity -v -p codesigning | grep -q '"Thock Signing"' && echo "Thock Signing" || echo -)
 # Must match LSMinimumSystemVersion; without it the build requires the build machine's macOS.
 TARGET  := arm64-apple-macos13.0
 APP     := Thock.app
@@ -12,7 +14,23 @@ PKG     := build/$(APP:.app=-$(VERSION)-macos-arm64.pkg)
 ZIP     := build/$(APP:.app=-$(VERSION)-macos-arm64.zip)
 SCRIPTS := build/installer/preinstall build/installer/postinstall
 
-.PHONY: all install uninstall clean release
+.PHONY: all install uninstall clean release test windows
+.DEFAULT_GOAL := all
+
+test:
+	mkdir -p build
+	cc -Wall -Wextra -Wno-unused-function -fsanitize=address,undefined -o build/wav_test tests/wav_test.c
+	build/wav_test
+
+# Windows x64, cross-compiled (brew install mingw-w64). Not built by `release`.
+MINGW := x86_64-w64-mingw32
+windows: build/thock.exe
+
+build/thock.exe: windows/thock.c windows/thock.rc windows/thock.ico src/wav.h
+	mkdir -p build
+	cd windows && $(MINGW)-windres thock.rc ../build/thock.res.o
+	$(MINGW)-gcc -O2 -Wall -Wextra -municode -mwindows -static -s -o $@ windows/thock.c build/thock.res.o \
+	  -lxaudio2_8 -lwinhttp -lole32 -lshell32 -ladvapi32 -luser32
 
 all: build/.signed
 
@@ -23,7 +41,7 @@ assets/icon.icns: tools/icon.swift
 	iconutil -c icns assets/icon.iconset -o assets/icon.icns
 
 # The engine, compiled separately and linked into the app binary.
-build/thock.o: src/thock.c src/thock.h
+build/thock.o: src/thock.c src/thock.h src/wav.h
 	mkdir -p build
 	clang -target $(TARGET) -O2 -Wall -Wextra -c -o $@ $<
 
@@ -43,7 +61,7 @@ build/.signed: build/Thock assets/icon.icns build/Info.plist
 	cp build/Thock $(MACOS)/Thock
 	cp assets/icon.icns $(BUNDLE)/Contents/Resources/
 	cp build/Info.plist $(BUNDLE)/Contents/
-	codesign --force --sign - $(BUNDLE)
+	codesign --force --sign "$(SIGN)" $(BUNDLE)
 	touch $@
 
 # The Info.plist carries the version, so it is generated from the template.
@@ -76,12 +94,15 @@ uninstall:
 # Release artifacts, Apple Silicon only. The pkg just copies the app and opens it
 # (installer/postinstall); the zip is the drag-and-drop equivalent.
 release: all $(SCRIPTS)
+	@test "$(SIGN)" != "-" || { echo 'release needs a trusted "Thock Signing" certificate' >&2; exit 1; }
+	codesign --force --sign "$(SIGN)" $(BUNDLE)
 	rm -rf build/stage $(PKG) $(ZIP)
 	mkdir -p build/stage/Applications
 	cp -R $(BUNDLE) build/stage/Applications/$(APP)
 	pkgbuild --root build/stage --identifier $(LABEL) --version $(VERSION) --install-location / \
 	  --scripts build/installer --ownership recommended $(PKG)
 	cd build && ditto -c -k --keepParent $(APP) $(notdir $(ZIP))
+	swift tools/update-key.swift sign $(ZIP)
 
 clean:
 	rm -rf build

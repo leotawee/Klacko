@@ -17,7 +17,17 @@ Thock lives in the menu bar and the Dock. A small settings window turns the soun
 - macOS 13 or later
 - Apple Silicon (arm64)
 
-Windows is not supported. Versions of macOS older than 27 have not been tested.
+Versions of macOS older than 27 have not been tested. A Windows x64 version is experimental: it has no release yet and has not been run on Windows.
+
+### Windows x64 (experimental)
+
+Cross-compile with mingw-w64 (`brew install mingw-w64`):
+
+```sh
+make windows    # build/thock.exe
+```
+
+It runs from the system tray: toggle the sound, set the volume, pick an installed pack. Packs are stored in `%APPDATA%\thock\packs\`.
 
 ## Installation
 
@@ -28,9 +38,21 @@ Windows is not supported. Versions of macOS older than 27 have not been tested.
 3. Open Thock and download the default sound pack (`nk creams`).
 4. Allow `Thock` under **System Settings › Privacy & Security › Accessibility**.
 
+### If macOS still refuses to open it
+
+Downloads are quarantined and Thock is not notarized. After copying it to Applications, run:
+
+```sh
+xattr -dr com.apple.quarantine /Applications/Thock.app
+```
+
+### Updates
+
+From 0.1.3 an installed Thock checks GitHub once a day and installs newer releases whose signature matches the developer's key.
+
 ### No sound after an update
 
-The app is ad-hoc signed, so macOS treats each release as a new program. Remove `Thock` from the Accessibility list with the `−` button, then add it again.
+Releases up to 0.1.2 are ad-hoc signed, so macOS treats each one as a new program; moving to 0.1.3 changes the signature once more. Remove `Thock` from the Accessibility list with the `−` button, then add it again.
 
 ## Usage
 
@@ -47,7 +69,7 @@ Your own files may be PCM 16/32-bit or float32 `.wav`, mono or stereo.
 
 ## Privacy
 
-Thock uses a listen-only event tap: it cannot change what you type, and it never stores or sends your keystrokes. The only network access is downloading a sound pack from GitHub.
+Thock uses a listen-only event tap: it cannot change what you type, and it never stores or sends your keystrokes. Network access is limited to GitHub: downloading a sound pack when you ask for one and, in an installed copy, checking for a new release at launch and once a day, then downloading and installing it. Those requests contain no typing data.
 
 ## Building from source
 

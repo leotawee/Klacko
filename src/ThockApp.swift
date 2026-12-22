@@ -12,6 +12,7 @@
 //   pack     String  folder name under <support>/thock/packs
 
 import Cocoa
+import CryptoKit
 import Darwin
 
 private let kDomain = "io.github.vactuzx-dot.thock"
@@ -67,6 +68,7 @@ private enum Agents {
         let body: [String: Any] = [
             "Label": kMenubarLabel, "ProgramArguments": [kMenubarExecutable], "RunAtLoad": true,
             "KeepAlive": ["SuccessfulExit": false],
+            "AbandonProcessGroup": true, // lets the helper that reopens Thock after an update live on
         ]
         do {
             let data = try PropertyListSerialization.data(fromPropertyList: body, format: .xml, options: 0)
@@ -139,6 +141,7 @@ private enum Theme {
     static let fg = NSColor.white
     static let dim = NSColor(white: 0.55, alpha: 1)
     static let line = NSColor(white: 0.25, alpha: 1)
+    static let edge = NSColor(white: 0.4, alpha: 1) // control outlines: 3:1 against black
 
     // JetBrains Mono when it is installed, the system monospace otherwise; both draw box lines.
     static func mono(_ size: CGFloat, bold: Bool = false) -> NSFont {
@@ -159,8 +162,18 @@ private enum Theme {
         control.isBordered = false
         control.wantsLayer = true
         control.layer?.borderWidth = 1
-        control.layer?.borderColor = line.cgColor
+        control.layer?.borderColor = edge.cgColor
         control.font = mono(12)
+        control.heightAnchor.constraint(equalToConstant: 24).isActive = true
+        control.widthAnchor.constraint(greaterThanOrEqualToConstant: 28).isActive = true
+    }
+
+    // The one thing to do next: solid white.
+    static func primary(_ control: NSButton) {
+        control.layer?.backgroundColor = fg.cgColor
+        control.layer?.borderColor = fg.cgColor
+        control.attributedTitle = NSAttributedString(string: control.title,
+                                                     attributes: [.foregroundColor: bg, .font: mono(12, bold: true)])
     }
 
     static func button(_ title: String, target: AnyObject?, action: Selector?) -> NSButton {
@@ -376,9 +389,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let before = engineState()
         engineStatus = thock_start()
         let after = engineState()
-        if before == .needsPermission, after == .on {
+        if before == .needsPermission, after != .needsPermission {
             refresh()
-            openSettings() // a missing grant just landed: show it running, no manual restart
+            openSettings() // a missing grant just landed: show what is next, no manual restart
+            if after == .needsPack { offerDefaultPack() }
         } else if before != after {
             refresh()
         }
@@ -438,7 +452,47 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         timer = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] _ in self?.tick() }
         timer?.tolerance = 0.5 // lets macOS batch the wake-up with others
         firstRun()
+        scheduleUpdates()
     }
+
+    // Only an installed copy updates itself; a build folder or a disk image is left alone.
+    private func scheduleUpdates() {
+        let folder = Bundle.main.bundleURL.deletingLastPathComponent().path
+        guard folder == "/Applications" || folder == kHome.path + "/Applications" else { return }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 10) { [weak self] in self?.update() }
+        let daily = Timer.scheduledTimer(withTimeInterval: 86400, repeats: true) { [weak self] _ in self?.update() }
+        daily.tolerance = 3600
+    }
+
+    private func update() {
+        let app = Bundle.main.bundleURL
+        DispatchQueue.global(qos: .utility).async { [weak self] in
+            guard let release = Updater.available(for: app) else { return }
+            let zip = httpGet(release.zip), signature = httpGet(release.signature)
+            guard zip.status == 200, signature.status == 200, let data = zip.data, let sig = signature.data else { return }
+            let installed = Updater.install(zip: data, signature: sig, key: kUpdateKey, over: app)
+            DispatchQueue.main.async { installed ? self?.relaunch() : self?.offerDownload(release.version) }
+        }
+    }
+
+    private func relaunch() {
+        let helper = Process()
+        helper.executableURL = URL(fileURLWithPath: "/bin/sh")
+        // Waits for this process to end, or the new copy would see it and quit at once.
+        helper.arguments = ["-c", "while kill -0 \"$0\" 2>/dev/null; do sleep 0.2; done; open \"$1\"",
+                            "\(getpid())", Bundle.main.bundlePath]
+        if (try? helper.run()) != nil { NSApp.terminate(nil) }
+    }
+
+    // The app could not replace itself (no write access, bad download): leave it to the user.
+    private func offerDownload(_ version: String) {
+        let title = "Thock \(version) is available — download…"
+        guard !menu.items.contains(where: { $0.title == title }) else { return }
+        let item = NSMenuItem(title: title, action: #selector(openReleases), keyEquivalent: "")
+        menu.insertItem(item, at: 0)
+    }
+
+    @objc private func openReleases() { NSWorkspace.shared.open(kReleases) }
 
     // The engine is retried every second wherever it is not running: while it lacks its
     // Accessibility grant, a grant the user gives in System Settings shows up here at once.
@@ -449,22 +503,28 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         ticks += 1
     }
 
-    // A fresh install needs two things from the user: a sound pack and the Accessibility grant.
+    // The Accessibility grant comes first; the sound pack is offered once it is there.
     private func firstRun() {
-        guard prefs.bool(forKey: "enabled") else { return }
-        if Packs.installed().isEmpty {
-            openSettings()
-            let alert = NSAlert()
-            alert.messageText = "Download the default sound pack?"
-            alert.informativeText = "Thock plays Monkeytype’s “nk creams” recordings: 6 short WAV files "
-                + "downloaded from Monkeytype’s repository on GitHub. Other packs are in Settings."
-            alert.addButton(withTitle: "Download")
-            alert.addButton(withTitle: "Not now")
-            if alert.runModal() == .alertFirstButtonReturn { settings.downloadDefaultPack() }
-        } else if !thock_running() {
-            attemptStart()
-            if engineState() != .on { openSettings() } // sound is on but the engine is not: show why
+        guard prefs.bool(forKey: "enabled"), engineState() != .on else { return }
+        openSettings() // shows what is missing
+        if engineState() == .needsPermission {
+            // The system dialog also adds Thock to the Accessibility list, ready to switch on.
+            let prompt = kAXTrustedCheckOptionPrompt.takeUnretainedValue() as String
+            _ = AXIsProcessTrustedWithOptions([prompt: true] as CFDictionary)
+        } else if engineState() == .needsPack {
+            offerDefaultPack()
         }
+    }
+
+    private func offerDefaultPack() {
+        guard Packs.installed().isEmpty else { return }
+        let alert = NSAlert()
+        alert.messageText = "Download the default sound pack?"
+        alert.informativeText = "Thock plays Monkeytype’s “nk creams” recordings: 6 short WAV files "
+            + "downloaded from Monkeytype’s repository on GitHub. Other packs are in Settings."
+        alert.addButton(withTitle: "Download")
+        alert.addButton(withTitle: "Not now")
+        if alert.runModal() == .alertFirstButtonReturn { settings.downloadDefaultPack() }
     }
 
     private func volumeItem() -> NSMenuItem {
@@ -533,21 +593,91 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     @objc private func quit() { NSApp.terminate(nil) }
 }
 
+// Blocking GET for a background queue; status 0 means the request itself failed.
+private func httpGet(_ url: URL) -> (status: Int, data: Data?) {
+    var request = URLRequest(url: url)
+    request.timeoutInterval = 15
+    var data: Data?
+    var status = 0
+    let done = DispatchSemaphore(value: 0)
+    URLSession.shared.dataTask(with: request) { body, response, error in
+        if error == nil { (data, status) = (body, (response as? HTTPURLResponse)?.statusCode ?? 0) }
+        done.signal()
+    }.resume()
+    done.wait()
+    return (status, data)
+}
+
+// ---- updates --------------------------------------------------------------------
+// A release is installed only when its zip carries a signature from the key that stays on the
+// developer's Mac (tools/update-key.swift): a stolen GitHub account cannot ship code.
+
+private let kUpdateKey = "BbJs7ek4Nj+Blqe5zFx9Vcj1rZfHfs8+F8woDgiCIq8="
+private let kReleases = URL(string: "https://github.com/leotawee/ThocKey/releases/latest")!
+
+private enum Updater {
+    static func isNewer(_ version: String, than current: String) -> Bool {
+        version.compare(current, options: .numeric) == .orderedDescending
+    }
+
+    private static func info(_ app: URL) -> (id: String, version: String)? {
+        let plist = NSDictionary(contentsOf: app.appendingPathComponent("Contents/Info.plist"))
+        guard let id = plist?["CFBundleIdentifier"] as? String,
+              let version = plist?["CFBundleVersion"] as? String else { return nil }
+        return (id, version)
+    }
+
+    private static func run(_ tool: String, _ arguments: [String]) -> Bool {
+        let process = Process()
+        process.executableURL = URL(fileURLWithPath: tool)
+        process.arguments = arguments
+        guard (try? process.run()) != nil else { return false }
+        process.waitUntilExit()
+        return process.terminationStatus == 0
+    }
+
+    // The newest release when it is newer than `app`: its version and the two files to fetch.
+    static func available(for app: URL) -> (version: String, zip: URL, signature: URL)? {
+        let latest = URL(string: "https://api.github.com/repos/leotawee/ThocKey/releases/latest")!
+        let (status, data) = httpGet(latest)
+        guard status == 200, let data, let current = info(app)?.version,
+              let release = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any],
+              let tag = release["tag_name"] as? String, tag.hasPrefix("v"),
+              isNewer(String(tag.dropFirst()), than: current),
+              let assets = release["assets"] as? [[String: Any]] else { return nil }
+        func asset(_ suffix: String) -> URL? {
+            assets.first { ($0["name"] as? String)?.hasSuffix(suffix) == true }
+                .flatMap { $0["browser_download_url"] as? String }.flatMap(URL.init(string:))
+        }
+        guard let zip = asset(".zip"), let signature = asset(".zip.sig") else { return nil }
+        return (String(tag.dropFirst()), zip, signature)
+    }
+
+    // Replaces `app` with the bundle inside `zip`. Nothing changes unless the signature, the
+    // bundle id, a newer version (no replaying old releases) and the code seal all check out.
+    static func install(zip: Data, signature: Data, key: String, over app: URL) -> Bool {
+        guard let raw = Data(base64Encoded: key),
+              let publicKey = try? Curve25519.Signing.PublicKey(rawRepresentation: raw),
+              publicKey.isValidSignature(signature, for: zip),
+              let work = try? FileManager.default.url(for: .itemReplacementDirectory, in: .userDomainMask,
+                                                      appropriateFor: app, create: true) else { return false }
+        defer { try? FileManager.default.removeItem(at: work) }
+        let archive = work.appendingPathComponent("update.zip")
+        let fresh = work.appendingPathComponent("Thock.app")
+        guard (try? zip.write(to: archive)) != nil,
+              run("/usr/bin/ditto", ["-x", "-k", archive.path, work.path]),
+              let old = info(app), let new = info(fresh), new.id == old.id, isNewer(new.version, than: old.version),
+              run("/usr/bin/codesign", ["--verify", "--deep", "--strict", fresh.path]) else { return false }
+        return (try? FileManager.default.replaceItemAt(app, withItemAt: fresh)) != nil
+    }
+}
+
 // Fetches 1.wav, 2.wav, … until the server answers 404. Returns the number of recordings, or 0
 // when anything else goes wrong; `folder` is only touched once the whole pack has arrived.
 private func fetchPack(from base: URL, name: String, into folder: URL) -> Int {
     var files: [Data] = []
     for number in 1...200 {
-        var request = URLRequest(url: base.appendingPathComponent("\(number).wav"))
-        request.timeoutInterval = 15
-        var data: Data?
-        var status = 0
-        let done = DispatchSemaphore(value: 0)
-        URLSession.shared.dataTask(with: request) { body, response, error in
-            if error == nil { (data, status) = (body, (response as? HTTPURLResponse)?.statusCode ?? 0) }
-            done.signal()
-        }.resume()
-        done.wait()
+        let (status, data) = httpGet(base.appendingPathComponent("\(number).wav"))
         if status == 404 { break }
         guard status == 200, let data, data.count > 44, data.starts(with: Array("RIFF".utf8)) else { return 0 }
         files.append(data)
@@ -618,6 +748,9 @@ final class SettingsWindowController: NSWindowController {
     private var spinnerTimer: Timer?
     private var downloading = false
     private let notice = Theme.label("", Theme.dim, size: 12)
+    private let accessRow = NSStackView()
+    private var soundRows: [NSView] = []
+    private var root: NSStackView?
     private let loginCheck = Theme.checkbox("start thock at login", target: nil, action: #selector(loginChanged))
     private let privacyButton = Theme.button("open privacy settings", target: nil, action: #selector(openPrivacy))
     private let revealButton = Theme.button("show thock in finder", target: nil, action: #selector(revealThock))
@@ -664,9 +797,14 @@ final class SettingsWindowController: NSWindowController {
         let statusRow = wide(NSStackView(views: [statusMark, statusText]))
         statusRow.spacing = 8
         // Shown only while the engine waits for its grant.
-        let accessRow = wide(NSStackView(views: [privacyButton, revealButton]))
+        Theme.primary(privacyButton)
+        for view in [Theme.label("1. press the white button", size: 12), Theme.label("2. switch on Thock", size: 12),
+                     privacyButton, revealButton] as [NSView] {
+            accessRow.addArrangedSubview(view)
+        }
         accessRow.orientation = .vertical
         accessRow.alignment = .leading
+        notice.isHidden = true
 
         let buttons = wide(NSStackView(views: [
             Theme.button("show sounds folder", target: self, action: #selector(showFolder)),
@@ -674,15 +812,16 @@ final class SettingsWindowController: NSWindowController {
             Theme.button("quit thock", target: self, action: #selector(quit)),
         ]))
 
+        soundRows = [row("volume", slider, volumeLabel), row("sound pack", packPopup), row("get more", morePopup, spinner)]
         let root = NSStackView(views: [
             heading,
             separator(),
             statusRow,
             accessRow,
             enableCheck,
-            row("volume", slider, volumeLabel),
-            row("sound pack", packPopup),
-            row("get more", morePopup, spinner),
+            soundRows[0],
+            soundRows[1],
+            soundRows[2],
             notice,
             separator(),
             loginCheck,
@@ -717,10 +856,33 @@ final class SettingsWindowController: NSWindowController {
             info.topAnchor.constraint(equalTo: close.topAnchor),
         ])
         window?.contentView = content
-        content.layoutSubtreeIfNeeded()
-        window?.setContentSize(NSSize(width: 420, height: root.fittingSize.height))
-        window?.center()
+        self.root = root
         refresh()
+        window?.center()
+    }
+
+    // Rows come and go with the state, so the window follows their height, top edge in place.
+    private func fit() {
+        guard let window, let root else { return }
+        window.contentView?.layoutSubtreeIfNeeded()
+        let top = window.frame.maxY
+        window.setContentSize(NSSize(width: 420, height: root.fittingSize.height))
+        window.setFrameOrigin(NSPoint(x: window.frame.minX, y: top - window.frame.height))
+    }
+
+    private func say(_ text: String) {
+        notice.stringValue = text
+        notice.isHidden = text.isEmpty
+        fit()
+    }
+
+    // Until the grant is there, the sound controls are dimmed: only the permission matters.
+    private func gate(_ waiting: Bool) {
+        for row in soundRows { row.alphaValue = waiting ? 0.35 : 1 }
+        slider.isEnabled = !waiting
+        packPopup.isEnabled = !waiting && packPopup.numberOfItems > 0
+        morePopup.isEnabled = !waiting
+        fit()
     }
 
     // A full-width row: the spacer inside it pushes its trailing view to the right edge.
@@ -744,11 +906,18 @@ final class SettingsWindowController: NSWindowController {
     private func reloadPacks(select name: String? = nil) {
         let installed = Packs.installed()
         packPopup.removeAllItems()
-        packPopup.addItems(withTitles: installed)
+        // "click4-nk-creams" reads as "nk creams"; the folder name stays on the item.
+        for folder in installed {
+            let title = folder.replacingOccurrences(of: "^click[0-9]+-", with: "", options: .regularExpression)
+                .replacingOccurrences(of: "-", with: " ")
+            let item = NSMenuItem(title: title, action: nil, keyEquivalent: "")
+            item.representedObject = folder
+            packPopup.menu?.addItem(item)
+        }
         packPopup.isEnabled = !installed.isEmpty
         let wanted = name ?? prefs.string(forKey: "pack") ?? installed.first
         packPopup.selectItem(at: installed.firstIndex(where: { $0 == wanted }) ?? 0)
-        if let current = packPopup.titleOfSelectedItem, prefs.string(forKey: "pack") != current {
+        if let current = packPopup.selectedItem?.representedObject as? String, prefs.string(forKey: "pack") != current {
             prefs.set(current, forKey: "pack")
         }
         morePopup.removeAllItems()
@@ -758,7 +927,8 @@ final class SettingsWindowController: NSWindowController {
 
     fileprivate func refresh(state: EngineState? = nil) {
         // No state passed: ask the owner (the AppDelegate) for the engine's current one.
-        switch state ?? appOwner.map({ $0.engineState() }) ?? .off {
+        let now = state ?? appOwner.map({ $0.engineState() }) ?? .off
+        switch now {
         case .on: set("[x]", "running", privacy: false)
         case .needsPermission: set("[!]", "needs accessibility permission", privacy: true)
         case .needsPack: set("[!]", "no sound pack — download one below", privacy: false)
@@ -769,15 +939,14 @@ final class SettingsWindowController: NSWindowController {
         slider.doubleValue = prefs.double(forKey: "volume") * 100
         volumeLabel.stringValue = "\(volumePercent(slider))%"
         loginCheck.state = Login.startsAtLogin ? .on : .off
-        if downloading { return }
-        reloadPacks()
+        if !downloading { reloadPacks() }
+        gate(now == .needsPermission)
     }
 
     private func set(_ mark: String, _ text: String, privacy: Bool) {
         statusMark.stringValue = mark
         statusText.stringValue = text
-        privacyButton.isHidden = !privacy
-        revealButton.isHidden = !privacy
+        accessRow.isHidden = !privacy
     }
 
     // The controller asks its owner (the AppDelegate) for the engine's state and actions.
@@ -796,7 +965,7 @@ final class SettingsWindowController: NSWindowController {
     }
 
     @objc private func packChanged() {
-        prefs.set(packPopup.titleOfSelectedItem, forKey: "pack")
+        prefs.set(packPopup.selectedItem?.representedObject as? String, forKey: "pack")
         appOwner?.restartEngine() // a pack change takes a fresh start
     }
 
@@ -819,10 +988,10 @@ final class SettingsWindowController: NSWindowController {
                 self.downloading = false
                 self.spin(false)
                 self.reloadPacks(select: count > 0 ? folder.lastPathComponent : nil)
-                if count == 0 { self.notice.stringValue = "could not download “\(pack.name)” from github.com" }
+                if count == 0 { self.say("could not download “\(pack.name)” from github.com") }
                 else {
                     self.packChanged()
-                    self.notice.stringValue = "downloaded \(count) recordings of “\(pack.name)”"
+                    self.say("downloaded \(count) recordings of “\(pack.name)”")
                 }
             }
         }

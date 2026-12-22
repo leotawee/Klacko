@@ -110,3 +110,25 @@
 
 - **Action:** [i] button opens a square credits panel; README rewritten in English; folded into unpushed 0.1.2.
 - **Result:** build clean, selftest 20/20, layout checked by offscreen render (white text invisible on the render background). Not clicked in the running app.
+
+## [00:53] Windows x64 first version
+
+- **Action:** brew install mingw-w64 (Leo chose); src/wav.h shared parser; windows/thock.c tray app (C, WH_KEYBOARD_LL, XAudio2, WinHTTP); make test, make windows.
+- **Why:** C instead of the Rust suggested earlier: reuses the parser, system APIs only.
+- **Result:** wav_test ok under ASan/UBSan, exe builds without warnings, macOS selftest passes with the new parser. Never run on Windows.
+
+## [00:58] Auto update (0.1.3, uncommitted)
+
+- **Action:** signed updater, permission-first first run, stable-certificate signing in Makefile, pkg chown, quarantine note.
+- **Why:** Leo chose automatic updates; ed25519 so GitHub alone cannot push code.
+- **Result:** see check output; live update and grant persistence untested, certificate not trusted yet.
+
+## [01:02] Signing certificate works
+
+- **Mistake:** first certificate had duplicate Basic Constraints and codesign rejected it; recreated.
+- **Result:** release builds signed by Thock Signing, designated requirement pins the certificate, zip signature valid, selftest 20/20. Grant persistence across an update still untested.
+
+## [01:03] Design fixes before 0.1.3
+
+- **Action:** permission steps with a primary button, sound controls dimmed until granted, 24 pt buttons, brighter outlines, readable pack names, hidden empty notice.
+- **Result:** offscreen render of both states checked; wav_test ok; release signed.
