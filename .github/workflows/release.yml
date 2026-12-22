@@ -12,6 +12,7 @@ jobs:
   release:
     runs-on: macos-15
     environment: release
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Tag matches Makefile
@@ -27,18 +28,7 @@ jobs:
           printf %s "$SIGN_P12" | base64 -d > "$RUNNER_TEMP/sign.p12"
           mkdir -p "$HOME/.config/thock"
           printf %s "$UPDATE_KEY" | base64 -d > "$HOME/.config/thock/update.key"
-          kc="$RUNNER_TEMP/sign.keychain-db"
-          pw=$(openssl rand -hex 16)
-          security create-keychain -p "$pw" "$kc"
-          security set-keychain-settings -lut 3600 "$kc"
-          security unlock-keychain -p "$pw" "$kc"
-          security import "$RUNNER_TEMP/sign.p12" -k "$kc" -P "$SIGN_P12_PASSWORD" -T /usr/bin/codesign
-          security set-key-partition-list -S apple-tool:,apple: -s -k "$pw" "$kc" >/dev/null
-          security list-keychains -d user -s "$kc" login.keychain-db
-          security find-certificate -c "Thock Signing" -p "$kc" > "$RUNNER_TEMP/sign.pem"
-          # Trusting a self-signed certificate asks for a password unless this right is opened.
-          sudo security authorizationdb write com.apple.trust-settings.admin allow
-          sudo security add-trusted-cert -d -r trustRoot -p codeSign -k /Library/Keychains/System.keychain "$RUNNER_TEMP/sign.pem"
+          sh tools/ci-keychain.sh "$RUNNER_TEMP/sign.p12" "$SIGN_P12_PASSWORD"
       - run: make release
       - name: Same certificate as earlier releases
         # Another certificate would drop every user's Accessibility permission.

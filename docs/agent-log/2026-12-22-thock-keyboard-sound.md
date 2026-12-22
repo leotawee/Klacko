@@ -148,3 +148,8 @@
 
 - **Action:** bundle, executable, strings, docs renamed; installer removes the old Thock.app. Bundle id, certificate name and data folders unchanged.
 - **Cost:** 0.1.3/0.1.4 cannot self-update to 0.1.5 (updater expects Thock.app); they get a download menu item instead.
+
+## [01:22] CI signing fix
+
+- **Failure:** release run 51134792635: authorizationdb write refused on the runner (-60005).
+- **Action:** tools/ci-keychain.sh without it; build workflow rehearses signing with a throwaway certificate.

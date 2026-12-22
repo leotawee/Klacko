@@ -10,10 +10,24 @@ permissions:
 jobs:
   build:
     runs-on: macos-15
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - run: make test
       - run: make
+      # Rehearses the release job's signing with a throwaway certificate: no secrets involved.
+      - name: Signing works on this runner
+        run: |
+          cd "$RUNNER_TEMP"
+          printf '%s\n' '[req]' 'distinguished_name=dn' 'x509_extensions=v3' 'prompt=no' '[dn]' 'CN=Thock Signing' \
+            '[v3]' 'basicConstraints=critical,CA:false' 'keyUsage=critical,digitalSignature' \
+            'extendedKeyUsage=critical,codeSigning' > cert.cnf
+          openssl req -x509 -newkey rsa:2048 -nodes -days 1 -config cert.cnf -keyout key.pem -out cert.pem
+          openssl pkcs12 -export -inkey key.pem -in cert.pem -out test.p12 -passout pass:test \
+            -certpbe PBE-SHA1-3DES -keypbe PBE-SHA1-3DES -macalg sha1
+          sh "$GITHUB_WORKSPACE/tools/ci-keychain.sh" test.p12 test
+          codesign --force --sign "Thock Signing" "$GITHUB_WORKSPACE/build/ThocKey.app"
+          codesign --verify --deep --strict "$GITHUB_WORKSPACE/build/ThocKey.app"
       - run: brew install mingw-w64
       - run: make windows
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
