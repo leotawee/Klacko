@@ -137,3 +137,9 @@
 
 - **Action:** version bump only.
 - **Why:** installed 0.1.3 (pkg, /Applications, user-owned, tap enabled) needs a newer release to update to.
+
+## [01:18] 0.1.5: ThocKey, update prompt, CI
+
+- **Action:** visible name ThocKey (bundle file stays Thock.app for the updater); update asks first with menu and Settings buttons; build and release workflows; tools/ci-secrets.sh.
+- **Why:** Leo asked for CI releases. Trade-off accepted by him: signing keys move to GitHub, behind an approval-gated environment.
+- **Result:** local build, selftest 20/20, update check returns newer/current against the real API. Workflows never run; update prompt not clicked.
