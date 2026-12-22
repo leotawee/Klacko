@@ -569,6 +569,42 @@ private func fetchPack(from base: URL, name: String, into folder: URL) -> Int {
     return files.count
 }
 
+// The [i] window: who made this, whose sounds these are, and where to ask for a removal.
+private enum About {
+    static func panel() -> NSWindow {
+        let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? ""
+        let lines: [(String, NSColor)] = [
+            ("thock \(version)", Theme.fg),
+            ("made by leotawee", Theme.fg),
+            ("", Theme.dim),
+            ("sounds: monkeytype (GPL-3.0)", Theme.dim),
+            ("nk creams recorded by Glarses", Theme.dim),
+            ("not affiliated with monkeytype", Theme.dim),
+            ("", Theme.dim),
+            ("made for fun, with no harmful intent.", Theme.fg),
+            ("your keys are never stored or sent.", Theme.dim),
+            ("", Theme.dim),
+            ("want something removed?", Theme.dim),
+            ("contact@meo.in.th", Theme.fg),
+        ]
+        let panel = Panel()
+        panel.title = "About Thock"
+        panel.level = .floating // stays above Settings
+        let close = Theme.button("close", target: panel, action: #selector(NSWindow.close))
+        let stack = NSStackView(views: lines.map { Theme.label($0.0, $0.1, size: 12) } + [close])
+        stack.orientation = .vertical
+        stack.alignment = .leading
+        stack.spacing = 6
+        stack.edgeInsets = NSEdgeInsets(top: 24, left: 24, bottom: 24, right: 24)
+        stack.wantsLayer = true
+        stack.layer?.borderWidth = 1 // separates it from the black Settings window behind
+        stack.layer?.borderColor = Theme.line.cgColor
+        panel.contentView = stack
+        panel.setContentSize(NSSize(width: 340, height: stack.fittingSize.height))
+        return panel
+    }
+}
+
 final class SettingsWindowController: NSWindowController {
     private let logo = KeyboardLogo()
     private let statusMark = Theme.label("[ ]", bold: true)
@@ -658,11 +694,15 @@ final class SettingsWindowController: NSWindowController {
         root.edgeInsets = NSEdgeInsets(top: 20, left: 24, bottom: 20, right: 24)
 
         let close = Theme.button("x", target: self, action: #selector(closePanel))
+        let info = Theme.button("i", target: self, action: #selector(showInfo))
+        info.setAccessibilityLabel("About Thock")
 
         // The content view keeps its autoresizing mask: it is what follows the window's size.
         let content = NSView()
         content.addSubview(root)
         content.addSubview(close)
+        content.addSubview(info)
+        info.translatesAutoresizingMaskIntoConstraints = false
         root.translatesAutoresizingMaskIntoConstraints = false
         close.translatesAutoresizingMaskIntoConstraints = false
         NSLayoutConstraint.activate([
@@ -673,6 +713,8 @@ final class SettingsWindowController: NSWindowController {
             root.widthAnchor.constraint(equalToConstant: 420),
             close.trailingAnchor.constraint(equalTo: content.trailingAnchor, constant: -14),
             close.topAnchor.constraint(equalTo: content.topAnchor, constant: 14),
+            info.trailingAnchor.constraint(equalTo: close.leadingAnchor, constant: -8),
+            info.topAnchor.constraint(equalTo: close.topAnchor),
         ])
         window?.contentView = content
         content.layoutSubtreeIfNeeded()
@@ -819,6 +861,13 @@ final class SettingsWindowController: NSWindowController {
     }
 
     @objc private func closePanel() { window?.close() }
+
+    private lazy var about = About.panel()
+
+    @objc private func showInfo() {
+        about.center()
+        about.makeKeyAndOrderFront(nil)
+    }
 
     @objc private func quit() { NSApp.terminate(nil) }
 }

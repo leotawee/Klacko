@@ -105,3 +105,8 @@
 - **Action:** download from monkeytype GitHub at b03a287 instead of monkeytype.com; MIT LICENSE; disclaimer, credit and contact@meo.in.th in README.
 - **Why:** monkeytype.com terms forbid automated requests.
 - **Mistake:** the earlier design hit monkeytype.com without reading its terms.
+
+## [00:42] About panel and English README
+
+- **Action:** [i] button opens a square credits panel; README rewritten in English; folded into unpushed 0.1.2.
+- **Result:** build clean, selftest 20/20, layout checked by offscreen render (white text invisible on the render background). Not clicked in the running app.

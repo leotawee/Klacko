@@ -1,70 +1,90 @@
 # Thock
 
-เสียงคีย์บอร์ดแบบ Monkeytype ทุกครั้งที่พิมพ์ ในทุกแอปบน macOS
+Monkeytype-style keyboard sounds for every key you type, in any macOS app.
 
-มีไอคอนบน menu bar และ Dock พร้อมหน้า Settings สำหรับเปิด/ปิดเสียง ปรับระดับเสียง และเลือก sound pack
+Thock lives in the menu bar and the Dock. A small settings window turns the sound on or off, sets the volume and picks a sound pack.
 
-## ความต้องการ
+## Features
 
-- macOS 13 ขึ้นไป บน Apple Silicon (arm64)
-- ยังไม่รองรับ Windows
+- Works in every app
+- Sound packs downloadable from inside the app, or bring your own `.wav` files
+- Start at login
+- Audio output stops when you stop typing
+- One app with no third-party dependencies
 
-## ติดตั้ง
+## Requirements
 
-1. ดาวน์โหลด `.pkg` หรือ `.zip` จาก [Releases](https://github.com/leotawee/ThocKey/releases)
-   - `.pkg`: ดับเบิลคลิกเพื่อติดตั้ง
-   - `.zip`: แตกไฟล์ แล้วลาก `Thock.app` ไปไว้ใน Applications
-2. ไฟล์ยังไม่ได้เซ็นด้วย Apple Developer ID ถ้า macOS บล็อก ให้เปิด **System Settings › Privacy & Security** แล้วกด **Open Anyway**
-3. เปิด Thock แล้วกดดาวน์โหลด sound pack เริ่มต้น (`nk creams`)
-4. เปิดสิทธิ์ให้ `Thock` ใน **System Settings › Privacy & Security › Accessibility**
+- macOS 13 or later
+- Apple Silicon (arm64)
 
-### หลังอัปเดตแล้วเสียงหาย
+Windows is not supported. Versions of macOS older than 27 have not been tested.
 
-แอปเซ็นแบบ ad-hoc macOS จึงมองว่าแต่ละรุ่นเป็นโปรแกรมใหม่ ให้ลบ `Thock` ออกจากรายการ Accessibility ด้วยปุ่ม `−` แล้วเพิ่มใหม่
+## Installation
 
-## Sound pack
+1. Download the `.pkg` or `.zip` from [Releases](https://github.com/leotawee/ThocKey/releases).
+   - `.pkg`: double-click to install.
+   - `.zip`: unzip, then drag `Thock.app` into your Applications folder.
+2. The app is not signed with an Apple Developer ID. If macOS blocks it, open **System Settings › Privacy & Security** and choose **Open Anyway**.
+3. Open Thock and download the default sound pack (`nk creams`).
+4. Allow `Thock` under **System Settings › Privacy & Security › Accessibility**.
 
-เลือกดาวน์โหลดได้จาก Settings (**get more**) ไฟล์เก็บที่ `~/Library/Application Support/thock/packs/<ชื่อ pack>/`
+### No sound after an update
 
-ใส่ไฟล์ `.wav` เองได้ (PCM 16/32-bit หรือ float32, mono หรือ stereo)
+The app is ad-hoc signed, so macOS treats each release as a new program. Remove `Thock` from the Accessibility list with the `−` button, then add it again.
 
-- ตั้งชื่อ `space`, `return`, `tab`, `delete`, `escape`, `shift`, `command`, `option`, `control`, `capslock`, `fn`, `left`, `right`, `up` หรือ `down` เพื่อผูกกับปุ่มนั้น
-- ไฟล์ชื่ออื่นจะถูกสุ่มเล่นกับปุ่มที่เหลือ ต้องมีอย่างน้อย 1 ไฟล์
+## Usage
+
+Click the menu bar icon to toggle the sound, change the volume or open **Settings**. The `[i]` button in Settings shows credits and contact details.
+
+## Sound packs
+
+Pick one under **get more** in Settings. Packs are stored in `~/Library/Application Support/thock/packs/<pack>/`.
+
+Your own files may be PCM 16/32-bit or float32 `.wav`, mono or stereo.
+
+- A file named `space`, `return`, `tab`, `delete`, `escape`, `shift`, `command`, `option`, `control`, `capslock`, `fn`, `left`, `right`, `up` or `down` is bound to that key.
+- All other files are played at random for the remaining keys. A pack needs at least one.
 
 ## Privacy
 
-Thock ดักปุ่มแบบ listen-only เพื่อเลือกเสียง ไม่แก้ไข ไม่บันทึก และไม่ส่งข้อมูลการพิมพ์ออกไปไหน การเชื่อมต่อเน็ตมีเฉพาะตอนดาวน์โหลด sound pack จาก GitHub
+Thock uses a listen-only event tap: it cannot change what you type, and it never stores or sends your keystrokes. The only network access is downloading a sound pack from GitHub.
 
-## Build จาก source
+## Building from source
 
-ต้องมี Xcode Command Line Tools
+Requires the Xcode Command Line Tools.
 
 ```sh
 make            # build/Thock.app
-make install    # ติดตั้งลง ~/Applications แล้วเปิด
-make release    # .pkg และ .zip
+make install    # install into ~/Applications and open
+make release    # .pkg and .zip
 make uninstall
 make clean
 ```
 
-ทดสอบเสียงโดยไม่ต้องใช้สิทธิ์ Accessibility (ต้องมี sound pack แล้ว):
+Test audio playback without the Accessibility permission (needs an installed pack):
 
 ```sh
 build/Thock.app/Contents/MacOS/Thock -t
 ```
 
-## เครดิตเสียง
+## Contributing
 
-Sound pack ดาวน์โหลดจาก repository ของ [Monkeytype](https://github.com/monkeytypegame/monkeytype) (GPL-3.0) โดย repo นี้ไม่ได้แจกไฟล์เสียงมาด้วย
+Issues and pull requests are welcome.
 
-เสียง `nk creams` มาจากการบันทึกของ Glarses ([Monkeytype v1.4.15](https://github.com/monkeytypegame/monkeytype/releases/tag/v1.4.15))
+## Credits
 
-Thock ไม่ใช่โปรเจกต์ของ Monkeytype และไม่มีส่วนเกี่ยวข้องกัน ชื่อสวิตช์และยี่ห้อเป็นของเจ้าของแต่ละราย
+- Made by [leotawee](https://github.com/leotawee).
+- Sound packs are downloaded from the [Monkeytype](https://github.com/monkeytypegame/monkeytype) repository (GPL-3.0). This repository does not distribute any audio.
+- The `nk creams` recordings are by Glarses ([Monkeytype v1.4.15](https://github.com/monkeytypegame/monkeytype/releases/tag/v1.4.15)).
 
-## ติดต่อ / ขอให้ลบ
+## Disclaimer
 
-ถ้าคุณเป็นเจ้าของเสียง ชื่อ หรือเนื้อหาใดและต้องการให้ลบหรือแก้ ติดต่อ [contact@meo.in.th](mailto:contact@meo.in.th)
+Thock is not affiliated with or endorsed by Monkeytype. Switch and brand names belong to their owners. It was made with no harmful intent.
+
+## Contact and removal requests
+
+If you own a sound, name or other content used here and want it changed or removed, email [contact@meo.in.th](mailto:contact@meo.in.th).
 
 ## License
 
-โค้ดของ Thock ใช้ [MIT](LICENSE) ส่วนเสียงเป็นไปตาม license ของเจ้าของ
+Thock's code is released under the [MIT License](LICENSE). Sounds remain under their owners' licenses.
