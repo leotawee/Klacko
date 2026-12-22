@@ -22,7 +22,10 @@ done
 
 # Stop whatever runs from the copy being replaced; postinstall starts Thock again.
 user=$(stat -f%Su /dev/console)
-[ -n "$user" ] && launchctl bootout "gui/$(id -u "$user")/$LABEL" 2>/dev/null
+# The .menubar agent would otherwise relaunch the old copy as soon as pkill ends it.
+for label in "$LABEL" "$LABEL.menubar"; do
+	[ -n "$user" ] && launchctl bootout "gui/$(id -u "$user")/$label" 2>/dev/null
+done
 pkill -x Thock 2>/dev/null
 pkill -x thockd 2>/dev/null
 exit 0

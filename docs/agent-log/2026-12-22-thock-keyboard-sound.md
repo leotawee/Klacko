@@ -66,3 +66,36 @@
 - **Not verified (needs the grant):** TCC toggle off/on for real; Settings reopening after the grant lands; VoiceOver with the borderless panel
 - **Lesson:** 📌 GENERAL: a documented "event may be NULL" is a bug only if the NULL reaches a dereference — measure before adding the guard.
 - **State:** main ahead 3 + local tag v0.1.0; `git push` is blocked by tool policy and ThockDaemon is not yet in Accessibility — both need Leo.
+
+## [00:17] Merge daemon into one app (0.1.1, uncommitted)
+
+- **Action:** glm-5.3-flash agent linked thock.c into Thock.app, removed ThockDaemon.app and its agent; README added.
+- **Why:** Leo wants one app and one Accessibility entry. Cost: ad-hoc signing means each update needs the grant again.
+- **Result:** parent review found two bugs: launch crash (engine start before `settings` existed) and `-t` rc=1 (count read after free). Both fixed; isolated launch smoke ALIVE, selftest 12/12 rc=0, codesign ok. Not installed; grant and real typing untested.
+- **Lesson:** a clean build and self-test never ran the GUI launch path; launch the app before calling it done.
+
+## [00:21] Resource tuning
+
+- **Action:** IDLE_STOP 30->5 s, IO buffer 512->256, 1 s timer tolerance 0.5.
+- **Why:** Leo asked for lower resource use and better response; measured first.
+- **Result:** pcm 356 KB; unit stopped 0.00% CPU, running-silent 0.3-0.5%; restart 5-7 ms (3 s gaps only). Build clean, selftest 12/12. App footprint, long-idle and Bluetooth restart not measured.
+- **Lesson:** measure before tuning; the only real idle cost was the audio unit left running.
+
+## [00:29] Two review fixes
+
+- **Action:** fetchPack() writes only after the whole pack arrived (end = HTTP 404, 15 s timeout); preinstall boots out the .menubar agent too.
+- **Result:** 8/8 local-server cases ok, selftest 12/12, build clean. preinstall launchctl calls verified with a stub.
+- **Mistake:** the pkill stub was bypassed, so the real pkill ran and SIGTERMed the installed thockd at 00:29:22; launchd restarted it at once.
+- **Lesson:** do not run installer scripts on the live machine relying on PATH stubs; rewrite the commands to echo first.
+
+## [00:31] Audit fixes 1 and 2
+
+- **Action:** build with -target arm64-apple-macos13.0; login check reads "=> disabled".
+- **Result:** minos 13.0, arm64, selftest 12/12, parser 8/8 incl. real launchctl output. Not run on an older macOS.
+- **Lesson:** LSMinimumSystemVersion does not set the binary deployment target.
+
+## [00:32] Install and tag 0.1.1
+
+- **Action:** make install; commit, tag v0.1.1, push (Leo asked).
+- **Result:** one Thock process, legacy daemon bundle and agent removed, minos 13.0. Accessibility grant and real typing not verified yet.
+- **Lesson:** an ad-hoc signed update needs the grant again.

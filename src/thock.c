@@ -1,20 +1,12 @@
-// thock — system-wide keyboard sound for macOS. Daemon half of Thock.app.
+// thock — system-wide keyboard sound for macOS. Engine inside the Thock app
+// process (no daemon): the app calls thock_start/stop on its main thread.
 //
 // Listens to key-down events (listen-only tap: never modifies, logs or stores
 // them) and mixes preloaded WAVs into one default-output AudioUnit. A key press
 // claims a voice: no allocation, no file I/O.
 //
-// Settings live in the preferences domain io.github.vactuzx-dot.thock, written
-// by the Thock menu bar app:
-//   volume  0...1   output volume — re-read on SIGHUP
-//   pack    string  folder name under <support>/thock/packs
-//
-// Usage: thockd [-t] [-v 0..1] [sounddir]
-//   -t        self-test: play every loaded sound once, report, exit
-//   -v / dir  override the preferences (testing only)
-//
-// Exit codes: 1 cannot open the audio output, 2 no Accessibility permission,
-// 3 no usable sound pack. Files that are not a supported WAV are skipped.
+// Exit codes become ThockStatus: THOCK_NO_AUDIO (1), THOCK_NO_PERMISSION (2),
+// THOCK_NO_PACK (3). Files that are not a supported WAV are skipped.
 //
 // Sound file names: a special key name ("space", "return", "shift", ...) binds
 // that file to the key; every other file joins the generic pool used for all
@@ -22,10 +14,10 @@
 // Modifier keys only sound when a file with their name exists.
 
 #define _DARWIN_C_SOURCE
+#include "thock.h"
 #include <ApplicationServices/ApplicationServices.h>
 #include <AudioToolbox/AudioToolbox.h>
 #include <CoreFoundation/CoreFoundation.h>
-#include <dispatch/dispatch.h>
 #include <dirent.h>
 #include <math.h>
 #include <stdatomic.h>
@@ -39,7 +31,8 @@
 #define VOICES 32
 #define MAX_SOUNDS 32
 #define OUT_RATE 44100.0
-#define IDLE_STOP 30.0 // seconds without a key press before audio IO stops, so the Mac can idle-sleep
+#define IDLE_STOP 5.0  // seconds without a key press before audio IO stops (restarting costs a few ms)
+#define IO_FRAMES 256  // ~6 ms of output buffering; the default 512 doubles the key-to-sound delay
 
 typedef struct {
     char *name;
@@ -63,8 +56,11 @@ static Voice voices[VOICES];
 static AudioUnit output;
 static _Atomic float gain = 1;
 static CFAbsoluteTime last_press;
-static double volume = NAN; // NAN until the preferences (or -v) set it
+static double volume = NAN; // NAN until the preferences set it
 static CFMachPortRef tap;
+static CFRunLoopSourceRef tap_source;
+static CFRunLoopTimerRef housekeeper;
+static bool running; // set on the main thread only
 
 static const struct { int code; const char *name; } specials[] = {
     {36, "return"}, {48, "tab"},     {49, "space"},    {51, "delete"},
@@ -180,7 +176,7 @@ static bool load_wav(const char *path, Sound *s) {
     return ok && have_data;
 }
 
-// One unreadable file must not take the whole daemon down: skip it, keep the rest.
+// One unreadable file must not take the whole engine down: skip it, keep the rest.
 static void add_sound(const char *path, const char *file) {
     if (nsounds >= MAX_SOUNDS) return;
     size_t len = strlen(file);
@@ -219,7 +215,7 @@ static bool load_dir(const char *dir) {
     return true;
 }
 
-// Real-time thread: no locks, no allocation, no I/O.
+// Render thread: no locks, no allocation, no I/O.
 static OSStatus render(void *ref, AudioUnitRenderActionFlags *flags, const AudioTimeStamp *ts,
                        UInt32 bus, UInt32 n, AudioBufferList *io) {
     (void)ref; (void)flags; (void)ts; (void)bus;
@@ -246,6 +242,15 @@ static bool audio_running(void) {
 }
 
 // The default-output unit follows the system's output device by itself.
+static void audio_close(void) {
+    if (!output) return;
+    AudioOutputUnitStop(output);
+    AudioUnitUninitialize(output);
+    AudioComponentInstanceDispose(output);
+    output = NULL;
+}
+
+// Never leaves a half-built unit behind: a failure disposes what was allocated.
 static bool audio_open(void) {
     AudioComponentDescription want = {kAudioUnitType_Output, kAudioUnitSubType_DefaultOutput,
                                       kAudioUnitManufacturer_Apple, 0, 0};
@@ -257,21 +262,42 @@ static bool audio_open(void) {
         .mChannelsPerFrame = 2, .mBitsPerChannel = 32,
     };
     AURenderCallbackStruct callback = {render, NULL};
-    return component && !AudioComponentInstanceNew(component, &output) &&
-           !AudioUnitSetProperty(output, kAudioUnitProperty_StreamFormat, kAudioUnitScope_Input, 0,
-                                 &format, sizeof format) &&
-           !AudioUnitSetProperty(output, kAudioUnitProperty_SetRenderCallback, kAudioUnitScope_Input, 0,
-                                 &callback, sizeof callback) &&
-           !AudioUnitInitialize(output);
+    if (!component || AudioComponentInstanceNew(component, &output)) return false;
+    if (AudioUnitSetProperty(output, kAudioUnitProperty_StreamFormat, kAudioUnitScope_Input, 0,
+                             &format, sizeof format) ||
+        AudioUnitSetProperty(output, kAudioUnitProperty_SetRenderCallback, kAudioUnitScope_Input, 0,
+                             &callback, sizeof callback) ||
+        AudioUnitInitialize(output)) {
+        audio_close();
+        return false;
+    }
+    // Best effort: a device that refuses keeps its default buffer and still plays.
+    UInt32 frames = IO_FRAMES;
+    AudioUnitSetProperty(output, kAudioDevicePropertyBufferFrameSize, kAudioUnitScope_Global, 0,
+                         &frames, sizeof frames);
+    return true;
+}
+
+// Frees every loaded sound and resets the counts; call only with audio stopped,
+// so the render thread cannot still be reading a pcm buffer.
+static void free_sounds(void) {
+    for (int i = 0; i < nsounds; i++) {
+        free(sounds[i].pcm);
+        free(sounds[i].name);
+        memset(&sounds[i], 0, sizeof sounds[i]);
+    }
+    nsounds = 0;
+    ngeneric = 0;
+    memset(generic, 0, sizeof generic);
 }
 
 // Runs every 5 s on the main thread.
 static void housekeeping(CFRunLoopTimerRef timer, void *info) {
     (void)timer; (void)info;
     // A tap the system switched off (Accessibility taken away, or a callback that ran too long
-    // and could not be re-enabled) leaves a daemon that looks alive but hears nothing. Quit, so
-    // that launchd retries and Thock reports the permission as missing.
-    if (!CGEventTapIsEnabled(tap)) exit(2);
+    // and could not be re-enabled) leaves an engine that looks alive but hears nothing. Stop, so
+    // that Thock's retry loop reports the permission as missing until the grant comes back.
+    if (!CGEventTapIsEnabled(tap)) { thock_stop(); return; }
     if (CFAbsoluteTimeGetCurrent() - last_press > IDLE_STOP && audio_running()) AudioOutputUnitStop(output);
 }
 
@@ -330,72 +356,119 @@ static void pump(double seconds) {
     CFRunLoopRunInMode(kCFRunLoopDefaultMode, seconds, false);
 }
 
-int main(int argc, char **argv) {
-    const char *dir = NULL;
-    bool selftest = false;
-    for (int i = 1; i < argc; i++)
-        if (!strcmp(argv[i], "-v") && i + 1 < argc) volume = fmin(1, fmax(0, atof(argv[++i])));
-        else if (!strcmp(argv[i], "-t")) selftest = true;
-        else dir = argv[i];
+// ---- engine API (main thread only) ----------------------------------------------
+
+ThockStatus thock_start(void) {
+    thock_stop(); // a start over a running engine is a restart: everything is rebuilt
+
+    if (!AXIsProcessTrusted()) return THOCK_NO_PERMISSION;
+
+    CFPreferencesAppSynchronize(PREFS);
+    volume = pref_volume();
+    set_volume(volume);
 
     char packs[PATH_MAX], chosen[PATH_MAX];
     snprintf(packs, sizeof packs, "%s/Library/Application Support/thock/packs", getenv("HOME"));
+    if (!default_dir(chosen, sizeof chosen, packs)) return THOCK_NO_PACK;
+    load_dir(chosen);
+    if (!nsounds || !ngeneric) {
+        free_sounds();
+        return THOCK_NO_PACK;
+    }
+    if (!audio_open()) {
+        free_sounds();
+        return THOCK_NO_AUDIO;
+    }
+
+    tap = CGEventTapCreate(kCGSessionEventTap, kCGHeadInsertEventTap, kCGEventTapOptionListenOnly,
+                           CGEventMaskBit(kCGEventKeyDown) | CGEventMaskBit(kCGEventFlagsChanged),
+                           on_event, NULL);
+    if (tap) tap_source = CFMachPortCreateRunLoopSource(NULL, tap, 0);
+    if (!tap_source) {
+        if (tap) CFRelease(tap);
+        tap = NULL;
+        audio_close();
+        free_sounds();
+        return THOCK_NO_PERMISSION;
+    }
+    CFRunLoopAddSource(CFRunLoopGetMain(), tap_source, kCFRunLoopCommonModes);
+    CGEventTapEnable(tap, true);
+    housekeeper = CFRunLoopTimerCreate(NULL, CFAbsoluteTimeGetCurrent() + 5, 5, 0, 0, housekeeping, NULL);
+    CFRunLoopAddTimer(CFRunLoopGetMain(), housekeeper, kCFRunLoopCommonModes);
+
+    running = true;
+    return THOCK_OK;
+}
+
+void thock_stop(void) {
+    if (!running) return;
+    running = false;
+
+    if (housekeeper) {
+        CFRunLoopRemoveTimer(CFRunLoopGetMain(), housekeeper, kCFRunLoopCommonModes);
+        CFRelease(housekeeper);
+        housekeeper = NULL;
+    }
+    if (tap) {
+        CGEventTapEnable(tap, false);
+        if (tap_source) {
+            CFRunLoopRemoveSource(CFRunLoopGetMain(), tap_source, kCFRunLoopCommonModes);
+            CFRelease(tap_source);
+            tap_source = NULL;
+        }
+        CFMachPortInvalidate(tap);
+        CFRelease(tap);
+        tap = NULL;
+    }
+
+    // Park every voice first, so the render thread reads nothing after the pcm buffers go.
+    for (int v = 0; v < VOICES; v++) atomic_store_explicit(&voices[v].sound, NULL, memory_order_release);
+    audio_close();
+    free_sounds();
+    flags_seen = 0;
+    last_press = 0;
+}
+
+bool thock_running(void) { return running; }
+
+void thock_set_volume(double v) { set_volume(v < 0 ? 0 : v > 1 ? 1 : v); }
+
+int thock_selftest(const char *dir_or_NULL) {
+    const char *dir = dir_or_NULL;
+    char packs[PATH_MAX], chosen[PATH_MAX];
     if (!dir) {
+        snprintf(packs, sizeof packs, "%s/Library/Application Support/thock/packs", getenv("HOME"));
         if (!default_dir(chosen, sizeof chosen, packs)) {
             fprintf(stderr, "thock: no sound pack in %s — download one from Thock › Settings\n", packs);
-            return 3;
+            return THOCK_NO_PACK;
         }
         dir = chosen;
     }
     load_dir(dir);
     if (!nsounds || !ngeneric) {
         fprintf(stderr, "thock: need at least one generic .wav in %s\n", dir);
-        return 3;
+        free_sounds();
+        return THOCK_NO_PACK;
     }
     if (isnan(volume)) volume = pref_volume();
     set_volume(volume);
-    if (!audio_open()) { fprintf(stderr, "thock: cannot open the audio output\n"); return 1; }
-
-    if (selftest) {
-        // Twice over: a sound counts only if the render thread consumed it to the end.
-        int played = 0;
-        for (int i = 0; i < 2 * nsounds; i++) {
-            bool started = play(&sounds[i % nsounds]);
-            pump(sounds[i % nsounds].frames / sounds[i % nsounds].step / OUT_RATE + 0.15);
-            played += started && !atomic_load(&voices[0].sound);
-        }
-        printf("thock: played %d/%d sounds from %s\n", played, 2 * nsounds, dir);
-        return played == 2 * nsounds ? 0 : 1;
+    if (!audio_open()) {
+        fprintf(stderr, "thock: cannot open the audio output\n");
+        free_sounds();
+        return THOCK_NO_AUDIO;
     }
 
-    if (!AXIsProcessTrusted()) {
-        fprintf(stderr, "thock: no Accessibility permission — System Settings › Privacy & Security › "
-                        "Accessibility (or Thock menu bar › Settings)\n");
-        return 2;
+    // Twice over: a sound counts only if the render thread consumed it to the end.
+    int played = 0;
+    for (int i = 0; i < 2 * nsounds; i++) {
+        bool started = play(&sounds[i % nsounds]);
+        pump(sounds[i % nsounds].frames / sounds[i % nsounds].step / OUT_RATE + 0.15);
+        played += started && !atomic_load(&voices[0].sound);
     }
-    CFRunLoopSourceRef src = NULL;
-    tap = CGEventTapCreate(kCGSessionEventTap, kCGHeadInsertEventTap, kCGEventTapOptionListenOnly,
-                           CGEventMaskBit(kCGEventKeyDown) | CGEventMaskBit(kCGEventFlagsChanged),
-                           on_event, NULL);
-    if (tap) src = CFMachPortCreateRunLoopSource(NULL, tap, 0);
-    if (!src) { fprintf(stderr, "thock: cannot create event tap\n"); return 2; }
-    CFRunLoopAddSource(CFRunLoopGetMain(), src, kCFRunLoopCommonModes);
-    CGEventTapEnable(tap, true);
-    CFRunLoopAddTimer(CFRunLoopGetMain(),
-                      CFRunLoopTimerCreate(NULL, CFAbsoluteTimeGetCurrent() + 5, 5, 0, 0, housekeeping, NULL),
-                      kCFRunLoopCommonModes);
+    printf("thock: played %d/%d sounds from %s\n", played, 2 * nsounds, dir);
+    bool all = played == 2 * nsounds; // read before free_sounds() zeroes the count
 
-    // Thock sends SIGHUP (`launchctl kill SIGHUP …`) after the volume preference changes.
-    signal(SIGHUP, SIG_IGN);
-    dispatch_source_t hangup = dispatch_source_create(DISPATCH_SOURCE_TYPE_SIGNAL, SIGHUP, 0,
-                                                      dispatch_get_main_queue());
-    dispatch_source_set_event_handler(hangup, ^{
-        CFPreferencesAppSynchronize(PREFS);
-        volume = pref_volume();
-        set_volume(volume);
-    });
-    dispatch_resume(hangup);
-
-    CFRunLoopRun();
-    return 0;
+    audio_close();
+    free_sounds();
+    return all ? THOCK_OK : THOCK_NO_AUDIO;
 }

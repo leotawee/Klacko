@@ -1,12 +1,13 @@
-// Thock — menu bar app and settings window for the thock daemon.
+// Thock — menu bar app hosting the thock engine in its own process.
 //
-// Thock owns no audio or event code: it writes the shared preferences domain,
-// keeps its two LaunchAgents in place and drives the daemon's agent with
-// launchctl. The daemon (thock.c) reads those preferences at start and
-// re-reads the volume on SIGHUP.
+// Thock drives the engine (thock.c, bridged through thock.h) directly on its
+// main thread: thock_start / thock_stop / thock_set_volume. One binary, one
+// bundle, one Accessibility entry ("Thock"). The only LaunchAgent left is the
+// menu bar's own login agent; pre-0.1.1 daemon agents are migrated away on
+// launch (migrateLegacyDaemon).
 //
 // Preferences (domain io.github.vactuzx-dot.thock):
-//   enabled  Bool    sound on/off — off = agent booted out and disabled
+//   enabled  Bool    sound on/off — off = engine stopped
 //   volume   Double  0...1
 //   pack     String  folder name under <support>/thock/packs
 
@@ -20,16 +21,14 @@ private let kMenubarExecutable = Bundle.main.bundlePath + "/Contents/MacOS/Thock
 private let kShowSettings = Notification.Name(kDomain + ".showSettings")
 private let kUID = getuid()
 private let kHome = FileManager.default.homeDirectoryForCurrentUser
-// The daemon ships inside Thock.app and is installed beside it as its own bundle (Daemon.install).
-private let kDaemonSource = Bundle.main.bundleURL.appendingPathComponent("Contents/Resources/ThockDaemon.app", isDirectory: true)
-private let kDaemonBundle = kHome.appendingPathComponent("Applications/ThockDaemon.app", isDirectory: true)
-private let kDaemonExecutable = kDaemonBundle.path + "/Contents/MacOS/thockd"
-private let kAgentPlist = kHome.appendingPathComponent("Library/LaunchAgents/\(kDaemonLabel).plist")
+// Left behind by pre-0.1.1 installs: a daemon LaunchAgent and its own bundle.
+private let kLegacyAgentPlist = kHome.appendingPathComponent("Library/LaunchAgents/\(kDaemonLabel).plist")
+private let kLegacyDaemonBundle = kHome.appendingPathComponent("Applications/ThockDaemon.app", isDirectory: true)
 private let kMenubarPlist = kHome.appendingPathComponent("Library/LaunchAgents/\(kMenubarLabel).plist")
 private let kSupport = kHome.appendingPathComponent("Library/Application Support/thock", isDirectory: true)
 private let kPacksDir = kSupport.appendingPathComponent("packs", isDirectory: true)
 private let kPrivacyPane = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility")!
-// kDomain is this app's bundle id, so `standard` is the domain the daemon reads.
+// kDomain is this app's bundle id, so `standard` is the domain the engine reads.
 // (UserDefaults(suiteName:) returns nil for an app's own bundle id.)
 private let prefs = UserDefaults.standard
 
@@ -50,86 +49,37 @@ private func launchctl(_ arguments: [String]) -> (code: Int32, output: String) {
     return (process.terminationStatus, String(decoding: pipe.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self))
 }
 
-private enum Daemon {
-    enum State {
-        case on, off, needsPermission, needsPack
-    }
+// One app, one process: the engine runs on the main thread, so "state" is just
+// the result of the last thock_start attempt, interpreted against `enabled`.
+private enum EngineState {
+    case on, off, needsPermission, needsPack, noAudio
+}
 
-    static func state() -> State {
-        let (code, output) = launchctl(["print", "gui/\(kUID)/\(kDaemonLabel)"])
-        guard code == 0 else { return .off }
-        if output.contains("state = running") { return .on }
-        // thockd exits 2 while it has no Accessibility grant and 3 while it has no sound pack.
-        if output.contains("last exit code = 2") { return .needsPermission }
-        return output.contains("last exit code = 3") ? .needsPack : .off
-    }
-
-    // macOS ties an Accessibility grant to the signature of the bundle around the executable, so a
-    // daemon inside Thock.app would lose its grant on every Thock rebuild. ThockDaemon.app is its
-    // own bundle: put the shipped copy beside Thock.app whenever it differs. True when replaced.
-    static func install() -> Bool {
-        let shipped = kDaemonSource.appendingPathComponent("Contents/MacOS/thockd").path
-        let installed = FileManager.default.fileExists(atPath: kDaemonExecutable)
-            && FileManager.default.contentsEqual(atPath: shipped, andPath: kDaemonExecutable)
-        guard !installed else { return false }
-        do {
-            try? FileManager.default.removeItem(at: kDaemonBundle) // usually not there yet
-            try FileManager.default.createDirectory(at: kDaemonBundle.deletingLastPathComponent(), withIntermediateDirectories: true)
-            try FileManager.default.copyItem(at: kDaemonSource, to: kDaemonBundle)
-            return true
-        } catch {
-            return false
-        }
-    }
-
-    // Thock writes both agents itself, so a plain copy of the app is a complete install.
-    // A rewritten daemon plist only takes effect once launchd loads the agent again.
-    static func syncAgents() {
-        let agents: [(plist: URL, body: [String: Any])] = [
-            (kAgentPlist, [
-                "Label": kDaemonLabel, "ProgramArguments": [kDaemonExecutable], "RunAtLoad": true,
-                // Retried every second while the daemon lacks its Accessibility grant, so a
-                // grant the user gives is picked up at once.
-                "KeepAlive": true, "ThrottleInterval": 1,
-                "StandardErrorPath": kHome.path + "/Library/Logs/thock.log",
-            ]),
-            (kMenubarPlist, [
-                "Label": kMenubarLabel, "ProgramArguments": [kMenubarExecutable], "RunAtLoad": true,
-                "KeepAlive": ["SuccessfulExit": false],
-            ]),
+// Keeps the menu bar's login agent in place, so a plain copy of the app is a
+// complete install.
+private enum Agents {
+    // Replaces the plist only when its contents differ, so launchd is not reloaded needlessly.
+    static func syncMenubar() {
+        let body: [String: Any] = [
+            "Label": kMenubarLabel, "ProgramArguments": [kMenubarExecutable], "RunAtLoad": true,
+            "KeepAlive": ["SuccessfulExit": false],
         ]
-        for agent in agents {
-            if write(agent.body, to: agent.plist), agent.plist == kAgentPlist {
-                launchctl(["bootout", "gui/\(kUID)/\(kDaemonLabel)"])
-            }
-        }
-    }
-
-    private static func write(_ body: [String: Any], to url: URL) -> Bool {
         do {
             let data = try PropertyListSerialization.data(fromPropertyList: body, format: .xml, options: 0)
-            if (try? Data(contentsOf: url)) == data { return false }
-            try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
-            try data.write(to: url, options: .atomic)
-            return true
-        } catch {
-            return false
-        }
+            if (try? Data(contentsOf: kMenubarPlist)) == data { return }
+            try FileManager.default.createDirectory(at: kMenubarPlist.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try data.write(to: kMenubarPlist, options: .atomic)
+        } catch {}
     }
+}
 
-    static func start() {
-        launchctl(["enable", "gui/\(kUID)/\(kDaemonLabel)"])
-        launchctl(["bootstrap", "gui/\(kUID)", kAgentPlist.path])
-    }
-
-    static func stop() {
-        launchctl(["bootout", "gui/\(kUID)/\(kDaemonLabel)"])
-        launchctl(["disable", "gui/\(kUID)/\(kDaemonLabel)"])
-    }
-
-    static func restart() { launchctl(["kickstart", "-k", "gui/\(kUID)/\(kDaemonLabel)"]) }
-
-    static func reloadVolume() { launchctl(["kill", "SIGHUP", "gui/\(kUID)/\(kDaemonLabel)"]) }
+// Older installs ran the engine as a launchd daemon with its own bundle. Remove
+// that layout once, on launch: boot out the agent, delete the plist and bundle.
+private func migrateLegacyDaemon() {
+    guard FileManager.default.fileExists(atPath: kLegacyAgentPlist.path) else { return }
+    launchctl(["bootout", "gui/\(kUID)/\(kDaemonLabel)"])
+    try? FileManager.default.removeItem(at: kLegacyAgentPlist)
+    try? FileManager.default.removeItem(at: kLegacyDaemonBundle)
 }
 
 private enum Packs {
@@ -162,9 +112,14 @@ private enum Packs {
     }
 }
 
+// `launchctl print-disabled` writes "=> disabled"; older macOS writes "=> true".
+private func isDisabled(_ label: String, in listing: String) -> Bool {
+    ["disabled", "true"].contains { listing.contains("\"\(label)\" => \($0)") }
+}
+
 private enum Login {
     static var startsAtLogin: Bool {
-        !launchctl(["print-disabled", "gui/\(kUID)"]).output.contains("\"\(kMenubarLabel)\" => true")
+        !isDisabled(kMenubarLabel, in: launchctl(["print-disabled", "gui/\(kUID)"]).output)
     }
 
     static func set(_ on: Bool) {
@@ -397,8 +352,33 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private let sliderLabel = Theme.label("", Theme.dim, size: 12)
     private var settings: SettingsWindowController!
     private var timer: Timer?
-    private var lastState: Daemon.State?
+    private var engineStatus: ThockStatus? // result of the last thock_start attempt
     private var ticks = 0
+
+    // The engine's state as the UI shows it. The settings controller reads this too.
+    fileprivate func engineState() -> EngineState {
+        guard prefs.bool(forKey: "enabled") else { return .off }
+        switch engineStatus {
+        case .THOCK_OK: return .on
+        case .THOCK_NO_PERMISSION: return .needsPermission
+        case .THOCK_NO_PACK: return .needsPack
+        case .THOCK_NO_AUDIO: return .noAudio
+        case nil: return .on
+        }
+    }
+
+    // Starts (or restarts) the engine and records why it is not on, if it is not.
+    private func attemptStart() {
+        let before = engineState()
+        engineStatus = thock_start()
+        let after = engineState()
+        if before == .needsPermission, after == .on {
+            refresh()
+            openSettings() // a missing grant just landed: show it running, no manual restart
+        } else if before != after {
+            refresh()
+        }
+    }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         NSApp.appearance = NSAppearance(named: .darkAqua)
@@ -431,12 +411,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
         if prefs.object(forKey: "enabled") == nil { prefs.set(true, forKey: "enabled") }
         if prefs.object(forKey: "volume") == nil { prefs.set(0.4, forKey: "volume") }
-        let daemonReplaced = Daemon.install()
-        Daemon.syncAgents()
-        if prefs.bool(forKey: "enabled") {
-            if Daemon.state() != .on { Daemon.start() }
-            else if daemonReplaced { Daemon.restart() }
-        }
+        migrateLegacyDaemon()
+        Agents.syncMenubar()
 
         statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
         statusItem.button?.image = Ascii.menuBar
@@ -451,32 +427,22 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         statusItem.menu = menu
 
         settings = SettingsWindowController()
+        settings.appOwner = self
+        // Only now: a start attempt refreshes the menu and the Settings window.
+        if prefs.bool(forKey: "enabled") { attemptStart() }
         refresh()
         timer = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] _ in self?.tick() }
+        timer?.tolerance = 0.5 // lets macOS batch the wake-up with others
         firstRun()
     }
 
-    // Only a visible Settings window shows anything that changes on its own.
+    // The engine is retried every second wherever it is not running: while it lacks its
+    // Accessibility grant, a grant the user gives in System Settings shows up here at once.
     private func tick() {
+        if prefs.bool(forKey: "enabled"), !thock_running() { attemptStart() }
         guard settings.window?.isVisible == true else { return }
-        // launchd restarts the daemon every second while it lacks its grant, so a grant the
-        // user gives in System Settings shows up here within about a second.
-        if lastState != .on, prefs.bool(forKey: "enabled"), Daemon.state() == .on {
-            confirmGrantLanded()
-            return
-        }
         if ticks % 5 == 0 { refresh() }
         ticks += 1
-    }
-
-    // A second look half a second later: one that launchd has just restarted counts as running
-    // for a few milliseconds before it exits 2 again, so only a daemon that stays up got its grant.
-    private func confirmGrantLanded() {
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { [weak self] in
-            guard let self, Daemon.state() == .on else { return }
-            self.refresh()
-            self.openSettings() // back in front of System Settings, now showing "Running"
-        }
     }
 
     // A fresh install needs two things from the user: a sound pack and the Accessibility grant.
@@ -491,8 +457,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             alert.addButton(withTitle: "Download")
             alert.addButton(withTitle: "Not now")
             if alert.runModal() == .alertFirstButtonReturn { settings.downloadDefaultPack() }
-        } else if Daemon.state() != .on {
-            openSettings() // sound is on but the daemon is not running: show why
+        } else if !thock_running() {
+            attemptStart()
+            if engineState() != .on { openSettings() } // sound is on but the engine is not: show why
         }
     }
 
@@ -512,15 +479,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     private func refresh() {
-        let state = Daemon.state()
-        lastState = state
+        let state = engineState()
         toggleItem.title = prefs.bool(forKey: "enabled") ? "Typing sound: On" : "Typing sound: Off"
         privacyItem.isHidden = state != .needsPermission
         packItem.isHidden = state != .needsPack
         slider.doubleValue = prefs.double(forKey: "volume") * 100
         sliderLabel.stringValue = "\(volumePercent(slider))%"
-        // Hidden, the window shows nothing; refreshing it would run launchctl once more.
-        if settings.window?.isVisible == true { settings.refresh(daemon: state) }
+        // Hidden, the window shows nothing; refreshing it would rescan the packs once more.
+        if settings.window?.isVisible == true { settings.refresh(state: state) }
     }
 
     func menuNeedsUpdate(_ menu: NSMenu) { refresh() }
@@ -532,17 +498,24 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     @objc private func toggleSound() {
-        let on = !prefs.bool(forKey: "enabled")
+        applyEnabled(!prefs.bool(forKey: "enabled"))
+    }
+
+    // Shared by the menu toggle and the Settings checkbox.
+    func applyEnabled(_ on: Bool) {
         prefs.set(on, forKey: "enabled")
-        if on { Daemon.start() } else { Daemon.stop() }
+        if on { attemptStart() } else { engineStatus = nil; thock_stop() }
         refresh()
     }
 
+    // A pack (or other engine-affecting preference) change takes a fresh start.
+    func restartEngine() { attemptStart() }
+
     @objc private func sliderMoved() {
-        prefs.set(slider.doubleValue / 100, forKey: "volume")
+        let volume = slider.doubleValue / 100
+        prefs.set(volume, forKey: "volume")
+        thock_set_volume(volume) // live: the engine applies it without a restart
         sliderLabel.stringValue = "\(volumePercent(slider))%"
-        // Apply on release only: a SIGHUP per drag tick would spawn a process each time.
-        if let type = NSApp.currentEvent?.type, type == .leftMouseUp || type == .keyDown { Daemon.reloadVolume() }
     }
 
     @objc private func openPrivacy() { NSWorkspace.shared.open(kPrivacyPane) }
@@ -554,6 +527,42 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     @objc private func quit() { NSApp.terminate(nil) }
+}
+
+// Fetches 1.wav, 2.wav, … until the server answers 404. Returns the number of recordings, or 0
+// when anything else goes wrong; `folder` is only touched once the whole pack has arrived.
+private func fetchPack(from base: URL, name: String, into folder: URL) -> Int {
+    var files: [Data] = []
+    for number in 1...200 {
+        var request = URLRequest(url: base.appendingPathComponent("\(number).wav"))
+        request.timeoutInterval = 15
+        var data: Data?
+        var status = 0
+        let done = DispatchSemaphore(value: 0)
+        URLSession.shared.dataTask(with: request) { body, response, error in
+            if error == nil { (data, status) = (body, (response as? HTTPURLResponse)?.statusCode ?? 0) }
+            done.signal()
+        }.resume()
+        done.wait()
+        if status == 404 { break }
+        guard status == 200, let data, data.count > 44, data.starts(with: Array("RIFF".utf8)) else { return 0 }
+        files.append(data)
+    }
+    guard !files.isEmpty else { return 0 }
+    let createdHere = !FileManager.default.fileExists(atPath: folder.path)
+    do {
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        for (index, data) in files.enumerated() {
+            try data.write(to: folder.appendingPathComponent("\(index + 1).wav"), options: .atomic)
+        }
+    } catch {
+        // A half-written new folder would be listed as a pack.
+        if createdHere { try? FileManager.default.removeItem(at: folder) }
+        return 0
+    }
+    let source = "Source: \(base.absoluteString) — Monkeytype \"\(name)\"\nLicence: GPL-3.0 — https://github.com/monkeytypegame/monkeytype\n"
+    try? source.write(to: folder.appendingPathComponent("SOURCE.txt"), atomically: true, encoding: .utf8)
+    return files.count
 }
 
 final class SettingsWindowController: NSWindowController {
@@ -571,7 +580,7 @@ final class SettingsWindowController: NSWindowController {
     private let notice = Theme.label("", Theme.dim, size: 12)
     private let loginCheck = Theme.checkbox("start thock at login", target: nil, action: #selector(loginChanged))
     private let privacyButton = Theme.button("open privacy settings", target: nil, action: #selector(openPrivacy))
-    private let revealButton = Theme.button("show thockdaemon in finder", target: nil, action: #selector(revealDaemon))
+    private let revealButton = Theme.button("show thock in finder", target: nil, action: #selector(revealThock))
 
     init() {
         super.init(window: Panel())
@@ -614,7 +623,7 @@ final class SettingsWindowController: NSWindowController {
 
         let statusRow = wide(NSStackView(views: [statusMark, statusText]))
         statusRow.spacing = 8
-        // Shown only while the daemon waits for its grant.
+        // Shown only while the engine waits for its grant.
         let accessRow = wide(NSStackView(views: [privacyButton, revealButton]))
         accessRow.orientation = .vertical
         accessRow.alignment = .leading
@@ -701,11 +710,13 @@ final class SettingsWindowController: NSWindowController {
         morePopup.selectItem(at: 0)
     }
 
-    fileprivate func refresh(daemon: Daemon.State = Daemon.state()) {
-        switch daemon {
+    fileprivate func refresh(state: EngineState? = nil) {
+        // No state passed: ask the owner (the AppDelegate) for the engine's current one.
+        switch state ?? appOwner.map({ $0.engineState() }) ?? .off {
         case .on: set("[x]", "running", privacy: false)
         case .needsPermission: set("[!]", "needs accessibility permission", privacy: true)
         case .needsPack: set("[!]", "no sound pack — download one below", privacy: false)
+        case .noAudio: set("[!]", "no audio output available", privacy: false)
         case .off: set("[ ]", "off", privacy: false)
         }
         enableCheck.state = prefs.bool(forKey: "enabled") ? .on : .off
@@ -723,22 +734,24 @@ final class SettingsWindowController: NSWindowController {
         revealButton.isHidden = !privacy
     }
 
+    // The controller asks its owner (the AppDelegate) for the engine's state and actions.
+    fileprivate weak var appOwner: AppDelegate?
+
     @objc private func enableChanged() {
-        let on = enableCheck.state == .on
-        prefs.set(on, forKey: "enabled")
-        if on { Daemon.start() } else { Daemon.stop() }
+        appOwner?.applyEnabled(enableCheck.state == .on)
         refresh()
     }
 
     @objc private func sliderMoved() {
-        prefs.set(slider.doubleValue / 100, forKey: "volume")
+        let volume = slider.doubleValue / 100
+        prefs.set(volume, forKey: "volume")
+        thock_set_volume(volume) // live: the engine applies it without a restart
         volumeLabel.stringValue = "\(volumePercent(slider))%"
-        if let type = NSApp.currentEvent?.type, type == .leftMouseUp || type == .keyDown { Daemon.reloadVolume() }
     }
 
     @objc private func packChanged() {
         prefs.set(packPopup.titleOfSelectedItem, forKey: "pack")
-        Daemon.restart()
+        appOwner?.restartEngine() // a pack change takes a fresh start
     }
 
     @objc private func downloadChosen() {
@@ -748,30 +761,17 @@ final class SettingsWindowController: NSWindowController {
         download(Packs.monkeytype[index - 1])
     }
 
-    // Counts up from 1.wav until monkeytype answers 404, so a pack that grew upstream still imports whole.
+    // The spinner runs while fetchPack works off the main thread.
     private func download(_ pack: (id: Int, name: String)) {
         let folder = kPacksDir.appendingPathComponent(Packs.folderName(id: pack.id, name: pack.name), isDirectory: true)
-        let createdHere = !FileManager.default.fileExists(atPath: folder.path)
         downloading = true
         spin(true)
         DispatchQueue.global(qos: .userInitiated).async {
-            var count = 0
-            try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-            for number in 1...200 {
-                guard let url = URL(string: "https://monkeytype.com/sounds/click\(pack.id)/\(number).wav"),
-                      let data = try? Data(contentsOf: url), data.count > 44, data.starts(with: Array("RIFF".utf8)),
-                      (try? data.write(to: folder.appendingPathComponent("\(number).wav"))) != nil else { break }
-                count += 1
-            }
-            let source = "Source: https://monkeytype.com/sounds/click\(pack.id)/ — Monkeytype \"\(pack.name)\"\nLicence: GPL-3.0 — https://github.com/monkeytypegame/monkeytype\n"
-            try? source.write(to: folder.appendingPathComponent("SOURCE.txt"), atomically: true, encoding: .utf8)
+            let base = URL(string: "https://monkeytype.com/sounds/click\(pack.id)/")!
+            let count = fetchPack(from: base, name: pack.name, into: folder)
             DispatchQueue.main.async {
                 self.downloading = false
                 self.spin(false)
-                // Leave no empty folder behind: it would still be listed as a pack.
-                if count == 0, createdHere, Packs.wavs(in: folder).isEmpty {
-                    try? FileManager.default.removeItem(at: folder)
-                }
                 self.reloadPacks(select: count > 0 ? folder.lastPathComponent : nil)
                 if count == 0 { self.notice.stringValue = "could not download “\(pack.name)” from monkeytype.com" }
                 else {
@@ -801,10 +801,10 @@ final class SettingsWindowController: NSWindowController {
 
     @objc private func openPrivacy() { NSWorkspace.shared.open(kPrivacyPane) }
 
-    @objc private func revealDaemon() {
-        // The grant is per binary and the list's "+" dialog only browses apps: select the one
-        // file that needs it, so the user can drag it into the Accessibility list.
-        NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: kDaemonExecutable)])
+    @objc private func revealThock() {
+        // Only "Thock" needs the Accessibility grant now: show the app itself, so the user can
+        // drag it into the Accessibility list (the "+" dialog only browses apps).
+        NSWorkspace.shared.activateFileViewerSelecting([Bundle.main.bundleURL])
     }
 
     func downloadDefaultPack() { download((id: 4, name: "nk creams")) }
@@ -819,7 +819,13 @@ final class SettingsWindowController: NSWindowController {
     @objc private func quit() { NSApp.terminate(nil) }
 }
 
-// Entry point: no storyboard, no Xcode project.
+// Entry point: no storyboard, no Xcode project. `Thock -t [dir]` runs the engine's
+// self-test and exits before any UI is created.
+let arguments = CommandLine.arguments
+if let index = arguments.firstIndex(of: "-t") {
+    let dir = index + 1 < arguments.count && !arguments[index + 1].hasPrefix("-") ? arguments[index + 1] : nil
+    exit(thock_selftest(dir))
+}
 let app = NSApplication.shared
 let delegate = AppDelegate()
 app.delegate = delegate
