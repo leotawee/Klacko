@@ -1,4 +1,6 @@
-# Thock
+# ThocKey
+
+The app file is named `Thock.app`, so Finder and some system lists show `Thock`.
 
 Monkeytype-style keyboard sounds for every key you type, in any macOS app.
 
@@ -48,7 +50,7 @@ xattr -dr com.apple.quarantine /Applications/Thock.app
 
 ### Updates
 
-From 0.1.3 an installed Thock checks GitHub once a day and installs newer releases whose signature matches the developer's key.
+An installed copy checks GitHub at launch and once a day. From 0.1.5 it asks first: press **Update** to download, install and restart. **Check for updates** is in the menu and in Settings. Only releases signed with the developer's key are installed.
 
 ### No sound after an update
 
@@ -69,7 +71,7 @@ Your own files may be PCM 16/32-bit or float32 `.wav`, mono or stereo.
 
 ## Privacy
 
-Thock uses a listen-only event tap: it cannot change what you type, and it never stores or sends your keystrokes. Network access is limited to GitHub: downloading a sound pack when you ask for one and, in an installed copy, checking for a new release at launch and once a day, then downloading and installing it. Those requests contain no typing data.
+Thock uses a listen-only event tap: it cannot change what you type, and it never stores or sends your keystrokes. Network access is limited to GitHub: downloading a sound pack when you ask for one and, in an installed copy, checking for a new release at launch and once a day, then downloading it when you press Update. Those requests contain no typing data.
 
 ## Building from source
 
@@ -88,6 +90,10 @@ Test audio playback without the Accessibility permission (needs an installed pac
 ```sh
 build/Thock.app/Contents/MacOS/Thock -t
 ```
+
+## Releasing
+
+GitHub Actions builds every push and publishes a release when a `vX.Y.Z` tag matching `VERSION` in the Makefile is pushed. The signing keys are stored once with `sh tools/ci-secrets.sh`, and each release waits for the owner's approval.
 
 ## Contributing
 

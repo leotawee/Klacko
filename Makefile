@@ -1,5 +1,5 @@
 LABEL   := io.github.vactuzx-dot.thock
-VERSION := 0.1.4
+VERSION := 0.1.5
 # A stable certificate keeps the Accessibility grant across updates; ad-hoc (-) does not.
 SIGN    := $(shell security find-identity -v -p codesigning | grep -q '"Thock Signing"' && echo "Thock Signing" || echo -)
 # Must match LSMinimumSystemVersion; without it the build requires the build machine's macOS.
@@ -10,8 +10,9 @@ MACOS   := $(BUNDLE)/Contents/MacOS
 INSTALL := $(HOME)/Applications/$(APP)
 AGENTS  := $(HOME)/Library/LaunchAgents
 UID     := $(shell id -u)
-PKG     := build/$(APP:.app=-$(VERSION)-macos-arm64.pkg)
-ZIP     := build/$(APP:.app=-$(VERSION)-macos-arm64.zip)
+# The product is ThocKey; the bundle stays Thock.app so installed copies can update in place.
+PKG     := build/ThocKey-$(VERSION)-macos-arm64.pkg
+ZIP     := build/ThocKey-$(VERSION)-macos-arm64.zip
 SCRIPTS := build/installer/preinstall build/installer/postinstall
 
 .PHONY: all install uninstall clean release test windows

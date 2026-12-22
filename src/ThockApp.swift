@@ -345,7 +345,7 @@ private final class Panel: NSWindow {
     init() {
         super.init(contentRect: NSRect(x: 0, y: 0, width: 420, height: 460), styleMask: [.borderless],
                    backing: .buffered, defer: false)
-        title = "Thock Settings"
+        title = "ThocKey Settings"
         isMovableByWindowBackground = true
         backgroundColor = Theme.bg
         isOpaque = true
@@ -370,6 +370,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var settings: SettingsWindowController!
     private var timer: Timer?
     private var engineStatus: ThockStatus? // result of the last thock_start attempt
+    private var pending: Updater.Release?
+    private var updating = false
+    private let updateItem = NSMenuItem(title: "Check for updates", action: #selector(updatePressed), keyEquivalent: "")
     private var ticks = 0
 
     // The engine's state as the UI shows it. The settings controller reads this too.
@@ -405,10 +408,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let appMenu = NSMenu()
         appMenu.addItem(withTitle: "Settings…", action: #selector(openSettings), keyEquivalent: ",")
         appMenu.addItem(.separator())
-        appMenu.addItem(withTitle: "Hide Thock", action: #selector(NSApplication.hide(_:)), keyEquivalent: "h")
+        appMenu.addItem(withTitle: "Hide ThocKey", action: #selector(NSApplication.hide(_:)), keyEquivalent: "h")
         appMenu.addItem(.separator())
-        appMenu.addItem(withTitle: "Quit Thock", action: #selector(quit), keyEquivalent: "q")
-        let appItem = NSMenuItem(title: "Thock", action: nil, keyEquivalent: "")
+        appMenu.addItem(withTitle: "Quit ThocKey", action: #selector(quit), keyEquivalent: "q")
+        let appItem = NSMenuItem(title: "ThocKey", action: nil, keyEquivalent: "")
         appItem.submenu = appMenu
         let mainMenu = NSMenu()
         mainMenu.addItem(appItem)
@@ -441,7 +444,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         menu.addItem(privacyItem)
         menu.addItem(packItem)
         menu.addItem(NSMenuItem(title: "Settings…", action: #selector(openSettings), keyEquivalent: ","))
-        menu.addItem(NSMenuItem(title: "Quit Thock", action: #selector(quit), keyEquivalent: "q"))
+        menu.addItem(updateItem)
+        menu.addItem(NSMenuItem(title: "Quit ThocKey", action: #selector(quit), keyEquivalent: "q"))
         statusItem.menu = menu
 
         settings = SettingsWindowController()
@@ -459,20 +463,75 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private func scheduleUpdates() {
         let folder = Bundle.main.bundleURL.deletingLastPathComponent().path
         guard folder == "/Applications" || folder == kHome.path + "/Applications" else { return }
-        DispatchQueue.main.asyncAfter(deadline: .now() + 10) { [weak self] in self?.update() }
-        let daily = Timer.scheduledTimer(withTimeInterval: 86400, repeats: true) { [weak self] _ in self?.update() }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 10) { [weak self] in self?.checkForUpdates(asked: false) }
+        let daily = Timer.scheduledTimer(withTimeInterval: 86400, repeats: true) { [weak self] _ in
+            self?.checkForUpdates(asked: false)
+        }
         daily.tolerance = 3600
     }
 
-    private func update() {
+    // Nothing is installed without a press on "Update". `asked`: the user wants to hear the answer.
+    fileprivate func checkForUpdates(asked: Bool) {
+        guard !updating else { return }
+        if asked { report("checking for updates…") }
         let app = Bundle.main.bundleURL
         DispatchQueue.global(qos: .utility).async { [weak self] in
-            guard let release = Updater.available(for: app) else { return }
-            let zip = httpGet(release.zip), signature = httpGet(release.signature)
-            guard zip.status == 200, signature.status == 200, let data = zip.data, let sig = signature.data else { return }
-            let installed = Updater.install(zip: data, signature: sig, key: kUpdateKey, over: app)
-            DispatchQueue.main.async { installed ? self?.relaunch() : self?.offerDownload(release.version) }
+            let answer = Updater.check(for: app)
+            DispatchQueue.main.async { self?.checked(answer, asked: asked) }
         }
+    }
+
+    private func checked(_ answer: Updater.Answer, asked: Bool) {
+        switch answer {
+        case .failed:
+            if asked { report("could not check for updates") }
+        case .current:
+            if asked { report("you have the latest version") }
+        case .newer(let release):
+            let announced = pending?.version == release.version
+            pending = release
+            updateItem.title = "Update to \(release.version)…"
+            report("version \(release.version) is available")
+            if asked || !announced { promptUpdate() } // once per version unless asked
+        }
+    }
+
+    // The menu item and the Settings button: install what is known, else look.
+    @objc fileprivate func updatePressed() {
+        if pending == nil { checkForUpdates(asked: true) } else { promptUpdate() }
+    }
+
+    private func promptUpdate() {
+        guard !updating, let release = pending else { return }
+        let alert = NSAlert()
+        alert.messageText = "ThocKey \(release.version) is available"
+        alert.informativeText = "ThocKey downloads it, installs it and restarts."
+        alert.addButton(withTitle: "Update")
+        alert.addButton(withTitle: "Later")
+        NSApp.activate(ignoringOtherApps: true)
+        if alert.runModal() == .alertFirstButtonReturn { install(release) }
+    }
+
+    private func install(_ release: Updater.Release) {
+        updating = true
+        report("downloading \(release.version)…")
+        let app = Bundle.main.bundleURL
+        DispatchQueue.global(qos: .userInitiated).async { [weak self] in
+            let zip = httpGet(release.zip), signature = httpGet(release.signature)
+            var installed = false
+            if zip.status == 200, signature.status == 200, let data = zip.data, let sig = signature.data {
+                installed = Updater.install(zip: data, signature: sig, key: kUpdateKey, over: app)
+            }
+            DispatchQueue.main.async {
+                guard let self else { return }
+                self.updating = false
+                if installed { self.relaunch() } else { self.updateFailed(release.version) }
+            }
+        }
+    }
+
+    private func report(_ text: String) {
+        settings.showUpdate(text, button: pending.map { "update to \($0.version)" } ?? "check for updates")
     }
 
     private func relaunch() {
@@ -485,14 +544,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     // The app could not replace itself (no write access, bad download): leave it to the user.
-    private func offerDownload(_ version: String) {
-        let title = "Thock \(version) is available — download…"
-        guard !menu.items.contains(where: { $0.title == title }) else { return }
-        let item = NSMenuItem(title: title, action: #selector(openReleases), keyEquivalent: "")
-        menu.insertItem(item, at: 0)
+    private func updateFailed(_ version: String) {
+        report("could not install \(version)")
+        let alert = NSAlert()
+        alert.messageText = "The update could not be installed"
+        alert.informativeText = "Download ThocKey \(version) from GitHub and install it yourself."
+        alert.addButton(withTitle: "Open downloads")
+        alert.addButton(withTitle: "Cancel")
+        if alert.runModal() == .alertFirstButtonReturn { NSWorkspace.shared.open(kReleases) }
     }
-
-    @objc private func openReleases() { NSWorkspace.shared.open(kReleases) }
 
     // The engine is retried every second wherever it is not running: while it lacks its
     // Accessibility grant, a grant the user gives in System Settings shows up here at once.
@@ -520,7 +580,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         guard Packs.installed().isEmpty else { return }
         let alert = NSAlert()
         alert.messageText = "Download the default sound pack?"
-        alert.informativeText = "Thock plays Monkeytype’s “nk creams” recordings: 6 short WAV files "
+        alert.informativeText = "ThocKey plays Monkeytype’s “nk creams” recordings: 6 short WAV files "
             + "downloaded from Monkeytype’s repository on GitHub. Other packs are in Settings."
         alert.addButton(withTitle: "Download")
         alert.addButton(withTitle: "Not now")
@@ -636,21 +696,24 @@ private enum Updater {
         return process.terminationStatus == 0
     }
 
-    // The newest release when it is newer than `app`: its version and the two files to fetch.
-    static func available(for app: URL) -> (version: String, zip: URL, signature: URL)? {
+    struct Release { let version: String; let zip: URL; let signature: URL }
+    enum Answer { case failed, current, newer(Release) }
+
+    // Compares the newest release with `app`.
+    static func check(for app: URL) -> Answer {
         let latest = URL(string: "https://api.github.com/repos/leotawee/ThocKey/releases/latest")!
         let (status, data) = httpGet(latest)
         guard status == 200, let data, let current = info(app)?.version,
               let release = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any],
               let tag = release["tag_name"] as? String, tag.hasPrefix("v"),
-              isNewer(String(tag.dropFirst()), than: current),
-              let assets = release["assets"] as? [[String: Any]] else { return nil }
+              let assets = release["assets"] as? [[String: Any]] else { return .failed }
+        guard isNewer(String(tag.dropFirst()), than: current) else { return .current }
         func asset(_ suffix: String) -> URL? {
             assets.first { ($0["name"] as? String)?.hasSuffix(suffix) == true }
                 .flatMap { $0["browser_download_url"] as? String }.flatMap(URL.init(string:))
         }
-        guard let zip = asset(".zip"), let signature = asset(".zip.sig") else { return nil }
-        return (String(tag.dropFirst()), zip, signature)
+        guard let zip = asset(".zip"), let signature = asset(".zip.sig") else { return .failed }
+        return .newer(Release(version: String(tag.dropFirst()), zip: zip, signature: signature))
     }
 
     // Replaces `app` with the bundle inside `zip`. Nothing changes unless the signature, the
@@ -704,7 +767,7 @@ private enum About {
     static func panel() -> NSWindow {
         let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? ""
         let lines: [(String, NSColor)] = [
-            ("thock \(version)", Theme.fg),
+            ("thockey \(version)", Theme.fg),
             ("made by leotawee", Theme.fg),
             ("", Theme.dim),
             ("sounds: monkeytype (GPL-3.0)", Theme.dim),
@@ -718,7 +781,7 @@ private enum About {
             ("contact@meo.in.th", Theme.fg),
         ]
         let panel = Panel()
-        panel.title = "About Thock"
+        panel.title = "About ThocKey"
         panel.level = .floating // stays above Settings
         let close = Theme.button("close", target: panel, action: #selector(NSWindow.close))
         let stack = NSStackView(views: lines.map { Theme.label($0.0, $0.1, size: 12) } + [close])
@@ -748,10 +811,12 @@ final class SettingsWindowController: NSWindowController {
     private var spinnerTimer: Timer?
     private var downloading = false
     private let notice = Theme.label("", Theme.dim, size: 12)
+    private let updateText = Theme.label("", Theme.dim, size: 12)
+    private let updateButton = Theme.button("check for updates", target: nil, action: #selector(updatePressed))
     private let accessRow = NSStackView()
     private var soundRows: [NSView] = []
     private var root: NSStackView?
-    private let loginCheck = Theme.checkbox("start thock at login", target: nil, action: #selector(loginChanged))
+    private let loginCheck = Theme.checkbox("start thockey at login", target: nil, action: #selector(loginChanged))
     private let privacyButton = Theme.button("open privacy settings", target: nil, action: #selector(openPrivacy))
     private let revealButton = Theme.button("show thock in finder", target: nil, action: #selector(revealThock))
 
@@ -784,7 +849,7 @@ final class SettingsWindowController: NSWindowController {
         morePopup.pullsDown = true
         morePopup.action = #selector(downloadChosen)
 
-        let title = Theme.label("thock", size: 20, bold: true)
+        let title = Theme.label("thockey", size: 20, bold: true)
         let subtitle = Theme.label("typing sound · monkeytype style", Theme.dim, size: 11)
         let titles = NSStackView(views: [title, subtitle])
         titles.orientation = .vertical
@@ -798,7 +863,7 @@ final class SettingsWindowController: NSWindowController {
         statusRow.spacing = 8
         // Shown only while the engine waits for its grant.
         Theme.primary(privacyButton)
-        for view in [Theme.label("1. press the white button", size: 12), Theme.label("2. switch on Thock", size: 12),
+        for view in [Theme.label("1. press the white button", size: 12), Theme.label("2. switch on ThocKey (or Thock)", size: 12),
                      privacyButton, revealButton] as [NSView] {
             accessRow.addArrangedSubview(view)
         }
@@ -809,8 +874,13 @@ final class SettingsWindowController: NSWindowController {
         let buttons = wide(NSStackView(views: [
             Theme.button("show sounds folder", target: self, action: #selector(showFolder)),
             NSView(),
-            Theme.button("quit thock", target: self, action: #selector(quit)),
+            Theme.button("quit thockey", target: self, action: #selector(quit)),
         ]))
+
+        let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? ""
+        updateText.stringValue = "version \(version)"
+        let updates = wide(NSStackView(views: [updateText, NSView(), updateButton]))
+        updateButton.target = self
 
         soundRows = [row("volume", slider, volumeLabel), row("sound pack", packPopup), row("get more", morePopup, spinner)]
         let root = NSStackView(views: [
@@ -825,6 +895,7 @@ final class SettingsWindowController: NSWindowController {
             notice,
             separator(),
             loginCheck,
+            updates,
             buttons,
         ])
         root.orientation = .vertical
@@ -834,7 +905,7 @@ final class SettingsWindowController: NSWindowController {
 
         let close = Theme.button("x", target: self, action: #selector(closePanel))
         let info = Theme.button("i", target: self, action: #selector(showInfo))
-        info.setAccessibilityLabel("About Thock")
+        info.setAccessibilityLabel("About ThocKey")
 
         // The content view keeps its autoresizing mask: it is what follows the window's size.
         let content = NSView()
@@ -869,6 +940,14 @@ final class SettingsWindowController: NSWindowController {
         window.setContentSize(NSSize(width: 420, height: root.fittingSize.height))
         window.setFrameOrigin(NSPoint(x: window.frame.minX, y: top - window.frame.height))
     }
+
+    fileprivate func showUpdate(_ text: String, button: String) {
+        updateText.stringValue = text
+        updateButton.title = " \(button) "
+        fit()
+    }
+
+    @objc private func updatePressed() { appOwner?.updatePressed() }
 
     private func say(_ text: String) {
         notice.stringValue = text

@@ -12,7 +12,7 @@
 #include <wchar.h>
 #include "../src/wav.h"
 
-#define APP L"Thock"
+#define APP L"ThocKey"
 #define KEY L"Software\\thock"
 #define SOUNDS_HOST L"raw.githubusercontent.com"
 // Monkeytype's GPL-3.0 repository, pinned to one commit (same as the macOS app).
@@ -271,8 +271,8 @@ static void tray(DWORD message) {
     NOTIFYICONDATAW icon = {.cbSize = sizeof icon, .hWnd = window, .uID = 1,
                             .uFlags = NIF_MESSAGE | NIF_ICON | NIF_TIP, .uCallbackMessage = WM_TRAY,
                             .hIcon = LoadIconW(GetModuleHandleW(NULL), MAKEINTRESOURCEW(1))};
-    wcscpy(icon.szTip, downloading ? L"Thock: downloading sounds" : !enabled ? L"Thock: off"
-                       : ngeneric ? L"Thock: on" : L"Thock: no sound pack");
+    wcscpy(icon.szTip, downloading ? L"ThocKey: downloading sounds" : !enabled ? L"ThocKey: off"
+                       : ngeneric ? L"ThocKey: on" : L"ThocKey: no sound pack");
     Shell_NotifyIconW(message, &icon);
 }
 
@@ -292,7 +292,7 @@ static void show_menu(void) {
         AppendMenuW(menu, MF_STRING | (downloading ? MF_GRAYED : 0), ID_DOWNLOAD, L"Download default sounds");
     AppendMenuW(menu, MF_STRING, ID_FOLDER, L"Open sounds folder");
     AppendMenuW(menu, MF_SEPARATOR, 0, NULL);
-    AppendMenuW(menu, MF_STRING, ID_ABOUT, L"About Thock");
+    AppendMenuW(menu, MF_STRING, ID_ABOUT, L"About ThocKey");
     AppendMenuW(menu, MF_STRING, ID_QUIT, L"Quit");
     POINT p;
     GetCursorPos(&p);
@@ -318,12 +318,12 @@ static void command(int id) {
         ShellExecuteW(NULL, L"open", packs, NULL, NULL, SW_SHOWNORMAL);
     } else if (id == ID_ABOUT) {
         MessageBoxW(window,
-                    L"Thock - made by leotawee\n\n"
+                    L"ThocKey - made by leotawee\n\n"
                     L"Sounds: Monkeytype (GPL-3.0). nk creams recorded by Glarses.\n"
                     L"Not affiliated with Monkeytype.\n\n"
                     L"Made with no harmful intent. Your keys are never stored or sent.\n"
                     L"Removal requests: contact@meo.in.th",
-                    L"About Thock", MB_ICONINFORMATION);
+                    L"About ThocKey", MB_ICONINFORMATION);
     } else if (id == ID_QUIT) {
         DestroyWindow(window);
         return;

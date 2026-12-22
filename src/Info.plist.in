@@ -11,9 +11,9 @@
 	<key>CFBundleIdentifier</key>
 	<string>io.github.vactuzx-dot.thock</string>
 	<key>CFBundleName</key>
-	<string>Thock</string>
+	<string>ThocKey</string>
 	<key>CFBundleDisplayName</key>
-	<string>Thock</string>
+	<string>ThocKey</string>
 	<key>CFBundlePackageType</key>
 	<string>APPL</string>
 	<key>CFBundleShortVersionString</key>
