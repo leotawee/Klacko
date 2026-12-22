@@ -1,0 +1,15 @@
+#!/bin/sh
+# Open Thock for the person at the screen: it writes its own LaunchAgents and its
+# Settings window shows what is left to do (sound pack, Accessibility grant).
+app=""
+for candidate in "$3/Applications/Thock.app" "$2/Applications/Thock.app" /Applications/Thock.app "$HOME/Applications/Thock.app"; do
+	[ -d "$candidate" ] && app="$candidate" && break
+done
+[ -n "$app" ] || exit 0
+user=$(stat -f%Su /dev/console)
+if [ "$(id -u)" = 0 ] && [ -n "$user" ] && [ "$user" != "root" ]; then
+	launchctl asuser "$(id -u "$user")" sudo -u "$user" open "$app" 2>/dev/null
+else
+	open "$app" 2>/dev/null
+fi
+exit 0

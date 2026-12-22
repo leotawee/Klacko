@@ -1,70 +1,90 @@
 LABEL   := io.github.vactuzx-dot.thock
+VERSION := 0.1.0
 APP     := Thock.app
 BUNDLE  := $(CURDIR)/build/$(APP)
 MACOS   := $(BUNDLE)/Contents/MacOS
+# The daemon's own bundle, so its Accessibility grant is tied to thockd's signature alone
+# (macOS binds a grant to the enclosing bundle; Thock.app installs it beside itself at launch).
+DAEMON  := $(BUNDLE)/Contents/Resources/ThockDaemon.app
 INSTALL := $(HOME)/Applications/$(APP)
 AGENTS  := $(HOME)/Library/LaunchAgents
 UID     := $(shell id -u)
+PKG     := build/$(APP:.app=-$(VERSION)-macos-arm64.pkg)
+ZIP     := build/$(APP:.app=-$(VERSION)-macos-arm64.zip)
+SCRIPTS := build/installer/preinstall build/installer/postinstall
 
-.PHONY: all install uninstall clean
+.PHONY: all install uninstall clean release
 
 all: build/.signed
 
-$(MACOS)/thockd: src/thock.c
-	mkdir -p $(MACOS)
-	clang -O2 -Wall -Wextra -o $@ $< -framework ApplicationServices -framework AudioToolbox -framework CoreFoundation
+assets/icon.icns: tools/icon.swift
+	mkdir -p build
+	swiftc -O -framework Cocoa -o build/make-icon tools/icon.swift
+	build/make-icon assets/icon.iconset
+	iconutil -c icns assets/icon.iconset -o assets/icon.icns
 
-$(MACOS)/Thock: src/ThockApp.swift
-	mkdir -p $(MACOS)
+# Signed once per build of thock.c: the Accessibility grant is tied to this signature.
+build/thockd: src/thock.c
+	mkdir -p build
+	clang -O2 -Wall -Wextra -o $@ $< -framework ApplicationServices -framework AudioToolbox -framework CoreFoundation
+	codesign --sign - --identifier $(LABEL).daemon $@
+
+build/Thock: src/ThockApp.swift
+	mkdir -p build
 	swiftc -O -swift-version 5 -framework Cocoa -o $@ $<
 
-build/.signed: $(MACOS)/thockd $(MACOS)/Thock assets/icon.icns src/Info.plist
-	rm -rf $(BUNDLE)/Contents/Resources
-	mkdir -p $(BUNDLE)/Contents/Resources
+# The whole bundle is assembled here, so nothing from an earlier layout can linger in it.
+build/.signed: build/thockd build/Thock assets/icon.icns build/Info.plist build/ThockDaemon-Info.plist
+	rm -rf $(BUNDLE)/Contents
+	mkdir -p $(MACOS) $(BUNDLE)/Contents/Resources $(DAEMON)/Contents/MacOS $(DAEMON)/Contents/Resources
+	cp build/Thock $(MACOS)/Thock
 	cp assets/icon.icns $(BUNDLE)/Contents/Resources/
-	cp src/Info.plist $(BUNDLE)/Contents/
-	codesign --force --sign - --identifier $(LABEL).daemon $(MACOS)/thockd
+	cp build/Info.plist $(BUNDLE)/Contents/
+	cp build/thockd $(DAEMON)/Contents/MacOS/thockd
+	cp build/ThockDaemon-Info.plist $(DAEMON)/Contents/Info.plist
+	cp assets/icon.icns $(DAEMON)/Contents/Resources/
+	codesign --force --sign - --identifier $(LABEL).daemon $(DAEMON)
 	codesign --force --sign - $(BUNDLE)
 	touch $@
 
-# Two agents: the daemon (event tap + audio) and the menu bar app that drives it.
-# The daemon is only bootstrapped when launchd has it enabled, so "sound off" survives reinstall.
+# Both Info.plists carry the version, so they are generated from templates.
+build/Info.plist build/ThockDaemon-Info.plist: build/%.plist: src/%.plist.in
+	sed 's/__VERSION__/$(VERSION)/' $< > $@
+
+# The installer scripts carry the version, so they are generated from the templates.
+$(SCRIPTS): build/installer/%: installer/%
+	mkdir -p build/installer
+	sed 's/__VERSION__/$(VERSION)/' $< > $@
+	chmod +x $@
+
+# Dev install: copy the bundle and open it. Thock writes its own LaunchAgents and
+# only loads the daemon when sound is enabled, so "sound off" survives a reinstall.
 install: all
-	mkdir -p $(dir $(INSTALL)) $(AGENTS) $(HOME)/Library/Logs
 	launchctl bootout gui/$(UID)/$(LABEL) 2>/dev/null || true
 	launchctl bootout gui/$(UID)/$(LABEL).menubar 2>/dev/null || true
 	pkill -x Thock || true  # an instance opened from Finder is not launchd's
+	pkill -x thockd || true
 	rm -rf $(INSTALL)
 	cp -R $(BUNDLE) $(INSTALL)
-	printf '%s\n' \
-	  '<?xml version="1.0" encoding="UTF-8"?>' \
-	  '<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">' \
-	  '<plist version="1.0"><dict>' \
-	  '<key>Label</key><string>$(LABEL)</string>' \
-	  '<key>ProgramArguments</key><array><string>$(INSTALL)/Contents/MacOS/thockd</string></array>' \
-	  '<key>RunAtLoad</key><true/>' \
-	  '<key>KeepAlive</key><true/>' \
-	  '<key>ThrottleInterval</key><integer>5</integer>' \
-	  '<key>StandardErrorPath</key><string>$(HOME)/Library/Logs/thock.log</string>' \
-	  '</dict></plist>' > $(AGENTS)/$(LABEL).plist
-	printf '%s\n' \
-	  '<?xml version="1.0" encoding="UTF-8"?>' \
-	  '<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">' \
-	  '<plist version="1.0"><dict>' \
-	  '<key>Label</key><string>$(LABEL).menubar</string>' \
-	  '<key>ProgramArguments</key><array><string>$(INSTALL)/Contents/MacOS/Thock</string></array>' \
-	  '<key>RunAtLoad</key><true/>' \
-	  '<key>KeepAlive</key><dict><key>SuccessfulExit</key><false/></dict>' \
-	  '</dict></plist>' > $(AGENTS)/$(LABEL).menubar.plist
-	launchctl bootstrap gui/$(UID) $(AGENTS)/$(LABEL).plist || true
-	launchctl bootstrap gui/$(UID) $(AGENTS)/$(LABEL).menubar.plist || open $(INSTALL)
+	open $(INSTALL)
 
 uninstall:
 	launchctl bootout gui/$(UID)/$(LABEL) 2>/dev/null || true
 	launchctl bootout gui/$(UID)/$(LABEL).menubar 2>/dev/null || true
 	pkill -x Thock || true
+	pkill -x thockd || true
 	rm -f $(AGENTS)/$(LABEL).plist $(AGENTS)/$(LABEL).menubar.plist
-	rm -rf $(INSTALL)
+	rm -rf $(INSTALL) $(HOME)/Applications/ThockDaemon.app
+
+# Release artifacts, Apple Silicon only. The pkg just copies the app and opens it
+# (installer/postinstall); the zip is the drag-and-drop equivalent.
+release: all $(SCRIPTS)
+	rm -rf build/stage $(PKG) $(ZIP)
+	mkdir -p build/stage/Applications
+	cp -R $(BUNDLE) build/stage/Applications/$(APP)
+	pkgbuild --root build/stage --identifier $(LABEL) --version $(VERSION) --install-location / \
+	  --scripts build/installer --ownership recommended $(PKG)
+	cd build && ditto -c -k --keepParent $(APP) $(notdir $(ZIP))
 
 clean:
 	rm -rf build

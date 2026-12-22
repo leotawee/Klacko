@@ -1,0 +1,28 @@
+#!/bin/sh
+# Template: make substitutes __VERSION__ into build/installer/preinstall.
+#
+# PackageKit builds its install plan before this runs, and leaves the plan empty when a
+# bundle with a higher version is already installed: it then reports success without
+# touching a file. Fail loudly instead of letting a downgrade look like it worked.
+VERSION=__VERSION__
+LABEL=io.github.vactuzx-dot.thock
+
+for app in "$HOME/Applications/Thock.app" /Applications/Thock.app; do
+	[ -d "$app" ] || continue
+	installed=$(defaults read "$app/Contents/Info.plist" CFBundleVersion 2>/dev/null)
+	if [ -n "$installed" ] && awk -v a="$installed" -v b="$VERSION" 'BEGIN {
+		n = split(a, x, "."); split(b, y, ".")
+		for (i = 1; i <= n; i++) { if (x[i] + 0 > y[i] + 0) exit 0; if (x[i] + 0 < y[i] + 0) exit 1 }
+		exit 1
+	}'; then
+		echo "Thock $installed is already installed and this package holds $VERSION; remove $app to downgrade." >&2
+		exit 1
+	fi
+done
+
+# Stop whatever runs from the copy being replaced; postinstall starts Thock again.
+user=$(stat -f%Su /dev/console)
+[ -n "$user" ] && launchctl bootout "gui/$(id -u "$user")/$LABEL" 2>/dev/null
+pkill -x Thock 2>/dev/null
+pkill -x thockd 2>/dev/null
+exit 0
