@@ -143,3 +143,8 @@
 - **Action:** visible name ThocKey (bundle file stays Thock.app for the updater); update asks first with menu and Settings buttons; build and release workflows; tools/ci-secrets.sh.
 - **Why:** Leo asked for CI releases. Trade-off accepted by him: signing keys move to GitHub, behind an approval-gated environment.
 - **Result:** local build, selftest 20/20, update check returns newer/current against the real API. Workflows never run; update prompt not clicked.
+
+## [01:18] Full rename to ThocKey
+
+- **Action:** bundle, executable, strings, docs renamed; installer removes the old Thock.app. Bundle id, certificate name and data folders unchanged.
+- **Cost:** 0.1.3/0.1.4 cannot self-update to 0.1.5 (updater expects Thock.app); they get a download menu item instead.

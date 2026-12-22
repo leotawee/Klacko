@@ -1,10 +1,10 @@
 # ThocKey
 
-The app file is named `Thock.app`, so Finder and some system lists show `Thock`.
+The app was called Thock up to 0.1.4. Those versions cannot update to 0.1.5 by themselves: install it once from the `.pkg`, then allow `ThocKey` in Accessibility.
 
 Monkeytype-style keyboard sounds for every key you type, in any macOS app.
 
-Thock lives in the menu bar and the Dock. A small settings window turns the sound on or off, sets the volume and picks a sound pack.
+ThocKey lives in the menu bar and the Dock. A small settings window turns the sound on or off, sets the volume and picks a sound pack.
 
 ## Features
 
@@ -35,17 +35,17 @@ It runs from the system tray: toggle the sound, set the volume, pick an installe
 
 1. Download the `.pkg` or `.zip` from [Releases](https://github.com/leotawee/ThocKey/releases).
    - `.pkg`: double-click to install.
-   - `.zip`: unzip, then drag `Thock.app` into your Applications folder.
+   - `.zip`: unzip, then drag `ThocKey.app` into your Applications folder.
 2. The app is not signed with an Apple Developer ID. If macOS blocks it, open **System Settings › Privacy & Security** and choose **Open Anyway**.
-3. Open Thock and download the default sound pack (`nk creams`).
-4. Allow `Thock` under **System Settings › Privacy & Security › Accessibility**.
+3. Open ThocKey and download the default sound pack (`nk creams`).
+4. Allow `ThocKey` under **System Settings › Privacy & Security › Accessibility**.
 
 ### If macOS still refuses to open it
 
-Downloads are quarantined and Thock is not notarized. After copying it to Applications, run:
+Downloads are quarantined and ThocKey is not notarized. After copying it to Applications, run:
 
 ```sh
-xattr -dr com.apple.quarantine /Applications/Thock.app
+xattr -dr com.apple.quarantine /Applications/ThocKey.app
 ```
 
 ### Updates
@@ -54,7 +54,7 @@ An installed copy checks GitHub at launch and once a day. From 0.1.5 it asks fir
 
 ### No sound after an update
 
-Releases up to 0.1.2 are ad-hoc signed, so macOS treats each one as a new program; moving to 0.1.3 changes the signature once more. Remove `Thock` from the Accessibility list with the `−` button, then add it again.
+Releases up to 0.1.2 are ad-hoc signed, so macOS treats each one as a new program; moving to 0.1.3 changes the signature once more. Remove `ThocKey` from the Accessibility list with the `−` button, then add it again.
 
 ## Usage
 
@@ -71,14 +71,14 @@ Your own files may be PCM 16/32-bit or float32 `.wav`, mono or stereo.
 
 ## Privacy
 
-Thock uses a listen-only event tap: it cannot change what you type, and it never stores or sends your keystrokes. Network access is limited to GitHub: downloading a sound pack when you ask for one and, in an installed copy, checking for a new release at launch and once a day, then downloading it when you press Update. Those requests contain no typing data.
+ThocKey uses a listen-only event tap: it cannot change what you type, and it never stores or sends your keystrokes. Network access is limited to GitHub: downloading a sound pack when you ask for one and, in an installed copy, checking for a new release at launch and once a day, then downloading it when you press Update. Those requests contain no typing data.
 
 ## Building from source
 
 Requires the Xcode Command Line Tools.
 
 ```sh
-make            # build/Thock.app
+make            # build/ThocKey.app
 make install    # install into ~/Applications and open
 make release    # .pkg and .zip
 make uninstall
@@ -88,7 +88,7 @@ make clean
 Test audio playback without the Accessibility permission (needs an installed pack):
 
 ```sh
-build/Thock.app/Contents/MacOS/Thock -t
+build/ThocKey.app/Contents/MacOS/ThocKey -t
 ```
 
 ## Releasing
@@ -107,7 +107,7 @@ Issues and pull requests are welcome.
 
 ## Disclaimer
 
-Thock is not affiliated with or endorsed by Monkeytype. Switch and brand names belong to their owners. It was made with no harmful intent.
+ThocKey is not affiliated with or endorsed by Monkeytype. Switch and brand names belong to their owners. It was made with no harmful intent.
 
 ## Contact and removal requests
 
@@ -115,4 +115,4 @@ If you own a sound, name or other content used here and want it changed or remov
 
 ## License
 
-Thock's code is released under the [MIT License](LICENSE). Sounds remain under their owners' licenses.
+ThocKey's code is released under the [MIT License](LICENSE). Sounds remain under their owners' licenses.

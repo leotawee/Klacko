@@ -4,13 +4,13 @@ VERSION := 0.1.5
 SIGN    := $(shell security find-identity -v -p codesigning | grep -q '"Thock Signing"' && echo "Thock Signing" || echo -)
 # Must match LSMinimumSystemVersion; without it the build requires the build machine's macOS.
 TARGET  := arm64-apple-macos13.0
-APP     := Thock.app
+APP     := ThocKey.app
 BUNDLE  := $(CURDIR)/build/$(APP)
 MACOS   := $(BUNDLE)/Contents/MacOS
 INSTALL := $(HOME)/Applications/$(APP)
 AGENTS  := $(HOME)/Library/LaunchAgents
 UID     := $(shell id -u)
-# The product is ThocKey; the bundle stays Thock.app so installed copies can update in place.
+# Release artifacts.
 PKG     := build/ThocKey-$(VERSION)-macos-arm64.pkg
 ZIP     := build/ThocKey-$(VERSION)-macos-arm64.zip
 SCRIPTS := build/installer/preinstall build/installer/postinstall
@@ -51,15 +51,15 @@ build/ThockApp.o: src/ThockApp.swift src/thock.h
 	swiftc -target $(TARGET) -O -swift-version 5 -import-objc-header src/thock.h \
 	  -framework ApplicationServices -framework AudioToolbox -c -o $@ $<
 
-build/Thock: build/ThockApp.o build/thock.o
+build/ThocKey: build/ThockApp.o build/thock.o
 	swiftc -target $(TARGET) -framework Cocoa -framework ApplicationServices -framework AudioToolbox \
 	  build/ThockApp.o build/thock.o -o $@
 
 # The whole bundle is assembled here, so nothing from an earlier layout can linger in it.
-build/.signed: build/Thock assets/icon.icns build/Info.plist
+build/.signed: build/ThocKey assets/icon.icns build/Info.plist
 	rm -rf $(BUNDLE)/Contents
 	mkdir -p $(MACOS) $(BUNDLE)/Contents/Resources
-	cp build/Thock $(MACOS)/Thock
+	cp build/ThocKey $(MACOS)/ThocKey
 	cp assets/icon.icns $(BUNDLE)/Contents/Resources/
 	cp build/Info.plist $(BUNDLE)/Contents/
 	codesign --force --sign "$(SIGN)" $(BUNDLE)
@@ -75,11 +75,13 @@ $(SCRIPTS): build/installer/%: installer/%
 	sed 's/__VERSION__/$(VERSION)/' $< > $@
 	chmod +x $@
 
-# Dev install: copy the bundle and open it. Thock writes its own menubar LaunchAgent
+# Dev install: copy the bundle and open it. ThocKey writes its own menubar LaunchAgent
 # and only starts the engine when sound is enabled, so "sound off" survives a reinstall.
 install: all
 	launchctl bootout gui/$(UID)/$(LABEL).menubar 2>/dev/null || true
-	pkill -x Thock || true  # an instance opened from Finder is not launchd's
+	pkill -x ThocKey || true  # an instance opened from Finder is not launchd's
+	pkill -x Thock || true    # the name up to 0.1.4
+	rm -rf $(HOME)/Applications/Thock.app
 	rm -rf $(INSTALL)
 	cp -R $(BUNDLE) $(INSTALL)
 	open $(INSTALL)
@@ -87,7 +89,7 @@ install: all
 uninstall:
 	launchctl bootout gui/$(UID)/$(LABEL) 2>/dev/null || true       # legacy daemon agent
 	launchctl bootout gui/$(UID)/$(LABEL).menubar 2>/dev/null || true
-	pkill -x Thock || true
+	pkill -x ThocKey || true
 	pkill -x thockd || true                                         # legacy daemon binary
 	rm -f $(AGENTS)/$(LABEL).plist $(AGENTS)/$(LABEL).menubar.plist
 	rm -rf $(INSTALL) $(HOME)/Applications/ThockDaemon.app          # legacy daemon bundle

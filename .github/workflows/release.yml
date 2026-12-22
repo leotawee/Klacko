@@ -42,7 +42,7 @@ jobs:
       - run: make release
       - name: Same certificate as earlier releases
         # Another certificate would drop every user's Accessibility permission.
-        run: codesign -d -r- build/Thock.app 2>&1 | grep -q 800ca0598d6d10b87541287bf0fc16c690eadc17
+        run: codesign -d -r- build/ThocKey.app 2>&1 | grep -q 800ca0598d6d10b87541287bf0fc16c690eadc17
       - name: Publish
         env:
           GH_TOKEN: ${{ github.token }}

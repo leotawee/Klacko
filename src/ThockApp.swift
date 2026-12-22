@@ -1,8 +1,8 @@
-// Thock — menu bar app hosting the thock engine in its own process.
+// ThocKey — menu bar app hosting the thock engine in its own process.
 //
-// Thock drives the engine (thock.c, bridged through thock.h) directly on its
+// ThocKey drives the engine (thock.c, bridged through thock.h) directly on its
 // main thread: thock_start / thock_stop / thock_set_volume. One binary, one
-// bundle, one Accessibility entry ("Thock"). The only LaunchAgent left is the
+// bundle, one Accessibility entry ("ThocKey"). The only LaunchAgent left is the
 // menu bar's own login agent; pre-0.1.1 daemon agents are migrated away on
 // launch (migrateLegacyDaemon).
 //
@@ -18,7 +18,7 @@ import Darwin
 private let kDomain = "io.github.vactuzx-dot.thock"
 private let kDaemonLabel = kDomain
 private let kMenubarLabel = kDomain + ".menubar"
-private let kMenubarExecutable = Bundle.main.bundlePath + "/Contents/MacOS/Thock"
+private let kMenubarExecutable = Bundle.main.bundlePath + "/Contents/MacOS/ThocKey"
 private let kShowSettings = Notification.Name(kDomain + ".showSettings")
 private let kUID = getuid()
 private let kHome = FileManager.default.homeDirectoryForCurrentUser
@@ -68,7 +68,7 @@ private enum Agents {
         let body: [String: Any] = [
             "Label": kMenubarLabel, "ProgramArguments": [kMenubarExecutable], "RunAtLoad": true,
             "KeepAlive": ["SuccessfulExit": false],
-            "AbandonProcessGroup": true, // lets the helper that reopens Thock after an update live on
+            "AbandonProcessGroup": true, // lets the helper that reopens ThocKey after an update live on
         ]
         do {
             let data = try PropertyListSerialization.data(fromPropertyList: body, format: .xml, options: 0)
@@ -568,7 +568,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         guard prefs.bool(forKey: "enabled"), engineState() != .on else { return }
         openSettings() // shows what is missing
         if engineState() == .needsPermission {
-            // The system dialog also adds Thock to the Accessibility list, ready to switch on.
+            // The system dialog also adds ThocKey to the Accessibility list, ready to switch on.
             let prompt = kAXTrustedCheckOptionPrompt.takeUnretainedValue() as String
             _ = AXIsProcessTrustedWithOptions([prompt: true] as CFDictionary)
         } else if engineState() == .needsPack {
@@ -615,7 +615,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     func menuNeedsUpdate(_ menu: NSMenu) { refresh() }
 
-    // Opening Thock.app while it is already running shows Settings.
+    // Opening ThocKey.app while it is already running shows Settings.
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows: Bool) -> Bool {
         openSettings()
         return true
@@ -726,7 +726,7 @@ private enum Updater {
                                                       appropriateFor: app, create: true) else { return false }
         defer { try? FileManager.default.removeItem(at: work) }
         let archive = work.appendingPathComponent("update.zip")
-        let fresh = work.appendingPathComponent("Thock.app")
+        let fresh = work.appendingPathComponent("ThocKey.app")
         guard (try? zip.write(to: archive)) != nil,
               run("/usr/bin/ditto", ["-x", "-k", archive.path, work.path]),
               let old = info(app), let new = info(fresh), new.id == old.id, isNewer(new.version, than: old.version),
@@ -818,7 +818,7 @@ final class SettingsWindowController: NSWindowController {
     private var root: NSStackView?
     private let loginCheck = Theme.checkbox("start thockey at login", target: nil, action: #selector(loginChanged))
     private let privacyButton = Theme.button("open privacy settings", target: nil, action: #selector(openPrivacy))
-    private let revealButton = Theme.button("show thock in finder", target: nil, action: #selector(revealThock))
+    private let revealButton = Theme.button("show thockey in finder", target: nil, action: #selector(revealThock))
 
     init() {
         super.init(window: Panel())
@@ -863,7 +863,7 @@ final class SettingsWindowController: NSWindowController {
         statusRow.spacing = 8
         // Shown only while the engine waits for its grant.
         Theme.primary(privacyButton)
-        for view in [Theme.label("1. press the white button", size: 12), Theme.label("2. switch on ThocKey (or Thock)", size: 12),
+        for view in [Theme.label("1. press the white button", size: 12), Theme.label("2. switch on ThocKey", size: 12),
                      privacyButton, revealButton] as [NSView] {
             accessRow.addArrangedSubview(view)
         }
@@ -1096,7 +1096,7 @@ final class SettingsWindowController: NSWindowController {
     @objc private func openPrivacy() { NSWorkspace.shared.open(kPrivacyPane) }
 
     @objc private func revealThock() {
-        // Only "Thock" needs the Accessibility grant now: show the app itself, so the user can
+        // Only "ThocKey" needs the Accessibility grant now: show the app itself, so the user can
         // drag it into the Accessibility list (the "+" dialog only browses apps).
         NSWorkspace.shared.activateFileViewerSelecting([Bundle.main.bundleURL])
     }
@@ -1120,7 +1120,7 @@ final class SettingsWindowController: NSWindowController {
     @objc private func quit() { NSApp.terminate(nil) }
 }
 
-// Entry point: no storyboard, no Xcode project. `Thock -t [dir]` runs the engine's
+// Entry point: no storyboard, no Xcode project. `ThocKey -t [dir]` runs the engine's
 // self-test and exits before any UI is created.
 let arguments = CommandLine.arguments
 if let index = arguments.firstIndex(of: "-t") {

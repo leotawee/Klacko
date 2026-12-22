@@ -1,4 +1,4 @@
-// Thock for Windows x64: a tray icon that plays a sound for every key press.
+// ThocKey for Windows x64: a tray icon that plays a sound for every key press.
 // The low-level hook only looks at which key went down; nothing is stored or sent.
 //
 // Packs: %APPDATA%\thock\packs\<name>\*.wav (same naming rules as the macOS app).

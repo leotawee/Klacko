@@ -1,10 +1,10 @@
-// thock — the keyboard-sound engine, embedded in the Thock app process.
+// thock — the keyboard-sound engine, embedded in the ThocKey app process.
 //
 // Everything here must be called on the main thread: thock_start/stop touch the
 // main run loop and the event tap, and the render thread stays lock-free.
 //
 // State and preferences live in the domain io.github.vactuzx-dot.thock, written
-// by the Thock menu bar app:
+// by the ThocKey menu bar app:
 //   volume  0...1   output volume — re-read by thock_start, applied live by thock_set_volume
 //   pack    string  folder name under <support>/thock/packs
 

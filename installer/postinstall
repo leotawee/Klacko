@@ -1,11 +1,15 @@
 #!/bin/sh
-# Open Thock for the person at the screen: it writes its own LaunchAgents and its
+# Open ThocKey for the person at the screen: it writes its own LaunchAgents and its
 # Settings window shows what is left to do (sound pack, Accessibility grant).
 app=""
-for candidate in "$3/Applications/Thock.app" "$2/Applications/Thock.app" /Applications/Thock.app "$HOME/Applications/Thock.app"; do
+for candidate in "$3/Applications/ThocKey.app" "$2/Applications/ThocKey.app" /Applications/ThocKey.app "$HOME/Applications/ThocKey.app"; do
 	[ -d "$candidate" ] && app="$candidate" && break
 done
 [ -n "$app" ] || exit 0
+# Up to 0.1.4 the app was Thock.app: remove that copy so only one is left.
+for old in /Applications/Thock.app "$HOME/Applications/Thock.app"; do
+	[ "$(defaults read "$old/Contents/Info.plist" CFBundleIdentifier 2>/dev/null)" = io.github.vactuzx-dot.thock ] && rm -rf "$old"
+done
 user=$(stat -f%Su /dev/console)
 # The person at the screen must own the app, or it cannot replace itself on update.
 [ "$(id -u)" = 0 ] && [ -n "$user" ] && [ "$user" != "root" ] && chown -R "$user" "$app"
