@@ -132,3 +132,8 @@
 
 - **Action:** permission steps with a primary button, sound controls dimmed until granted, 24 pt buttons, brighter outlines, readable pack names, hidden empty notice.
 - **Result:** offscreen render of both states checked; wav_test ok; release signed.
+
+## [01:10] 0.1.4 to prove auto update
+
+- **Action:** version bump only.
+- **Why:** installed 0.1.3 (pkg, /Applications, user-owned, tap enabled) needs a newer release to update to.
