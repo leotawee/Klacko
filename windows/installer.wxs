@@ -1,0 +1,46 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- ThocKey's Windows installer, built by wixl (make windows, which defines Version).
+     It installs for the current Windows account without administrator rights. -->
+<Wix xmlns="http://schemas.microsoft.com/wix/2006/wi">
+  <Product Id="*" Name="ThocKey" Language="1033" Version="$(var.Version)" Manufacturer="leotawee"
+           UpgradeCode="b1ef04be-5869-4925-ac3d-b04cfd7260b2">
+    <Package InstallerVersion="200" Compressed="yes" />
+    <!-- ALLUSERS=2 with MSIINSTALLPERUSER=1 installs for the current account without administrator
+         rights. wixl ignores InstallScope, so these are spelled out. -->
+    <Property Id="ALLUSERS" Value="2" />
+    <Property Id="MSIINSTALLPERUSER" Value="1" />
+    <Media Id="1" Cabinet="ThocKey.cab" EmbedCab="yes" />
+    <Icon Id="ThocKey.ico" SourceFile="build/thock.exe" />
+    <!-- Add/Remove Programs: a one-file app has nothing to modify or repair. -->
+    <Property Id="ARPPRODUCTICON" Value="ThocKey.ico" />
+    <Property Id="ARPNOMODIFY" Value="1" />
+    <Property Id="ARPNOREPAIR" Value="1" />
+    <Property Id="ARPURLINFOABOUT" Value="https://github.com/leotawee/ThocKey" />
+    <MajorUpgrade DowngradeErrorMessage="A newer version of ThocKey is already installed." />
+    <Directory Id="TARGETDIR" Name="SourceDir">
+      <Directory Id="LocalAppDataFolder">
+        <Directory Id="ProgramsFolder" Name="Programs">
+          <Directory Id="INSTALLFOLDER" Name="ThocKey" />
+        </Directory>
+      </Directory>
+    </Directory>
+    <DirectoryRef Id="INSTALLFOLDER">
+      <Component Id="App" Guid="c0de41f1-79ce-496f-8588-c94c7e3eff81">
+        <File Id="ThocKeyExe" Name="ThocKey.exe" Source="build/thock.exe" KeyPath="yes" />
+        <Shortcut Id="StartMenu" Directory="ProgramMenuFolder" Name="ThocKey" Target="[INSTALLFOLDER]ThocKey.exe" WorkingDirectory="INSTALLFOLDER" />
+      </Component>
+    </DirectoryRef>
+    <Feature Id="Main" Title="ThocKey" Level="1">
+      <ComponentRef Id="App" />
+    </Feature>
+    <!-- Both live in windows/installer.c. CloseThocKey runs before InstallValidate checks for files
+         in use; LaunchThocKey starts the new copy unless this is an uninstall or a silent install. -->
+    <Binary Id="InstallerCA" SourceFile="build/thock-ca.dll" />
+    <CustomAction Id="CloseThocKey" BinaryKey="InstallerCA" DllEntry="CloseThocKey" />
+    <CustomAction Id="LaunchThocKey" BinaryKey="InstallerCA" DllEntry="LaunchThocKey" />
+    <InstallExecuteSequence>
+      <Custom Action="CloseThocKey" After="CostFinalize" />
+      <Custom Action="LaunchThocKey" After="InstallFinalize">NOT (REMOVE="ALL") AND UILevel&lt;&gt;2</Custom>
+    </InstallExecuteSequence>
+  </Product>
+</Wix>

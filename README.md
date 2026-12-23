@@ -21,12 +21,14 @@ Versions of macOS older than 27 have not been tested. A Windows x64 version is e
 
 ### Windows x64 (experimental)
 
-Download `ThocKey-<version>-windows-x64.exe` from [Releases](https://github.com/leotawee/ThocKey/releases). It needs no install. The exe is not code-signed, so SmartScreen warns: choose **More info**, then **Run anyway**.
+Download `ThocKey-<version>-windows-x64.msi` from [Releases](https://github.com/leotawee/ThocKey/releases) and double-click it. It installs for your Windows account without asking for administrator rights, and starts ThocKey when it is done. A newer MSI replaces the installed version the same way. To remove ThocKey, use **Settings › Apps**; your settings and sound packs stay.
 
-To build it yourself, cross-compile with mingw-w64 (`brew install mingw-w64`):
+The installer is not code-signed, so SmartScreen warns: choose **More info**, then **Run anyway**.
+
+To build it yourself, cross-compile with mingw-w64 and pack the installer with wixl (`brew install mingw-w64 msitools`):
 
 ```sh
-make windows    # build/thock.exe
+make windows    # build/ThocKey-<version>-windows-x64.msi
 ```
 
 It opens a Settings window on start (sound on/off, volume, sound pack, download, sounds folder, about, quit) and keeps an icon in the system tray. Right-click the tray icon for the same menu, left-click it to bring Settings back; closing the window only hides it. Packs are stored in `%APPDATA%\thock\packs\`.

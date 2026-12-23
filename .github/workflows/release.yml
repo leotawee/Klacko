@@ -19,7 +19,7 @@ jobs:
         run: test "$GITHUB_REF_NAME" = "v$(awk '/^VERSION :=/{print $3}' Makefile)"
       - run: make test
       # Before any signing key is on the runner: installing Homebrew packages runs third-party code.
-      - run: brew install mingw-w64
+      - run: brew install mingw-w64 msitools
       - run: make windows
       - name: Import signing keys
         env:
@@ -40,11 +40,10 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          cp build/thock.exe "build/ThocKey-${GITHUB_REF_NAME#v}-windows-x64.exe"
           gh release create "$GITHUB_REF_NAME" build/ThocKey-*.pkg build/ThocKey-*.zip build/ThocKey-*.zip.sig \
-            build/ThocKey-*-windows-x64.exe \
+            build/ThocKey-*-windows-x64.msi \
             --verify-tag --latest --title "ThocKey ${GITHUB_REF_NAME#v}" --generate-notes \
-            --notes "**macOS** (Apple Silicon, macOS 13 or later): ThocKey-*.pkg. Not notarized: if macOS blocks it, choose Open Anyway in Privacy & Security.<br>**Windows x64**: ThocKey-*-windows-x64.exe. Unsigned, so SmartScreen warns; choose More info, then Run anyway. It needs no install.<br>Not affiliated with Monkeytype. Removal requests: contact@meo.in.th"
+            --notes "**macOS** (Apple Silicon, macOS 13 or later): ThocKey-*.pkg. Not notarized: if macOS blocks it, choose Open Anyway in Privacy & Security.<br>**Windows x64**: ThocKey-*-windows-x64.msi. Double-click to install it for your Windows account; it needs no administrator rights and starts ThocKey when done. Not code-signed, so SmartScreen warns: choose More info, then Run anyway.<br>Not affiliated with Monkeytype. Removal requests: contact@meo.in.th"
       - name: Remove keys
         if: always()
         run: rm -f "$RUNNER_TEMP/sign.p12" "$HOME/.config/thock/update.key"

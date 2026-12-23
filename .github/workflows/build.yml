@@ -28,9 +28,9 @@ jobs:
           sh "$GITHUB_WORKSPACE/tools/ci-keychain.sh" test.p12 test
           codesign --force --sign "Thock Signing" "$GITHUB_WORKSPACE/build/ThocKey.app"
           codesign --verify --deep --strict "$GITHUB_WORKSPACE/build/ThocKey.app"
-      - run: brew install mingw-w64
+      - run: brew install mingw-w64 msitools
       - run: make windows
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: thockey-windows-x64
-          path: build/thock.exe
+          path: build/ThocKey-*-windows-x64.msi

@@ -1,5 +1,5 @@
 LABEL   := io.github.vactuzx-dot.thock
-VERSION := 0.1.8
+VERSION := 0.1.9
 # A stable certificate keeps the Accessibility grant across updates; ad-hoc (-) does not.
 SIGN    := $(shell security find-identity -v -p codesigning | grep -q '"Thock Signing"' && echo "Thock Signing" || echo -)
 # Must match LSMinimumSystemVersion; without it the build requires the build machine's macOS.
@@ -13,6 +13,7 @@ UID     := $(shell id -u)
 # Release artifacts.
 PKG     := build/ThocKey-$(VERSION)-macos-arm64.pkg
 ZIP     := build/ThocKey-$(VERSION)-macos-arm64.zip
+MSI     := build/ThocKey-$(VERSION)-windows-x64.msi
 SCRIPTS := build/installer/preinstall build/installer/postinstall
 
 .PHONY: all install uninstall clean release test windows
@@ -23,15 +24,26 @@ test:
 	cc -Wall -Wextra -Wno-unused-function -fsanitize=address,undefined -o build/wav_test tests/wav_test.c
 	build/wav_test
 
-# Windows x64, cross-compiled (brew install mingw-w64). Not built by `release`.
+# Windows x64: cross-compiled (brew install mingw-w64) and packed as an MSI by wixl (brew install
+# msitools). Not built by `release`.
 MINGW := x86_64-w64-mingw32
-windows: build/thock.exe
+windows: $(MSI)
 
 build/thock.exe: windows/thock.c windows/thock.rc windows/thock.ico src/wav.h
 	mkdir -p build
 	cd windows && $(MINGW)-windres thock.rc ../build/thock.res.o
 	$(MINGW)-gcc -O2 -Wall -Wextra -municode -mwindows -static -s -o $@ windows/thock.c build/thock.res.o \
 	  -lxaudio2_8 -lwinhttp -lcomctl32 -luxtheme -lole32 -lshell32 -ladvapi32 -luser32 -lgdi32
+
+# The installer's own code, see windows/installer.c.
+build/thock-ca.dll: windows/installer.c
+	mkdir -p build
+	$(MINGW)-gcc -O2 -Wall -Wextra -shared -s -o $@ windows/installer.c -lmsi
+
+# The MSI carries the version, so it too depends on the Makefile (same reason as build/Info.plist).
+$(MSI): windows/installer.wxs build/thock.exe build/thock-ca.dll tools/check-msi.sh Makefile
+	G_DEBUG=fatal-criticals wixl -a x64 -D Version=$(VERSION) -o $@ windows/installer.wxs
+	tools/check-msi.sh $@ $(VERSION) build/thock.exe
 
 all: build/.signed
 
