@@ -1,5 +1,5 @@
 LABEL   := io.github.vactuzx-dot.thock
-VERSION := 0.1.7
+VERSION := 0.1.8
 # A stable certificate keeps the Accessibility grant across updates; ad-hoc (-) does not.
 SIGN    := $(shell security find-identity -v -p codesigning | grep -q '"Thock Signing"' && echo "Thock Signing" || echo -)
 # Must match LSMinimumSystemVersion; without it the build requires the build machine's macOS.
@@ -65,12 +65,13 @@ build/.signed: build/ThocKey assets/icon.icns build/Info.plist
 	codesign --force --sign "$(SIGN)" $(BUNDLE)
 	touch $@
 
-# The Info.plist carries the version, so it is generated from the template.
-build/Info.plist: src/Info.plist.in
+# The Info.plist carries the version, so it is generated from the template. It also depends on the
+# Makefile: a new VERSION alone must rebuild the app, or a release ships the old number inside.
+build/Info.plist: src/Info.plist.in Makefile
 	sed 's/__VERSION__/$(VERSION)/' $< > $@
 
-# The installer scripts carry the version, so they are generated from the templates.
-$(SCRIPTS): build/installer/%: installer/%
+# The installer scripts carry the version, so they are generated from the templates (same reason).
+$(SCRIPTS): build/installer/%: installer/% Makefile
 	mkdir -p build/installer
 	sed 's/__VERSION__/$(VERSION)/' $< > $@
 	chmod +x $@

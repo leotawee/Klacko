@@ -33,13 +33,17 @@ jobs:
       - name: Same certificate as earlier releases
         # Another certificate would drop every user's Accessibility permission.
         run: codesign -d -r- build/ThocKey.app 2>&1 | grep -q 800ca0598d6d10b87541287bf0fc16c690eadc17
+      - run: brew install mingw-w64
+      - run: make windows
       - name: Publish
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
+          cp build/thock.exe "build/ThocKey-${GITHUB_REF_NAME}-windows-x64.exe"
           gh release create "$GITHUB_REF_NAME" build/ThocKey-*.pkg build/ThocKey-*.zip build/ThocKey-*.zip.sig \
+            build/ThocKey-*-windows-x64.exe \
             --verify-tag --latest --title "ThocKey ${GITHUB_REF_NAME#v}" --generate-notes \
-            --notes "Apple Silicon, macOS 13 or later. Not notarized: if macOS blocks it, choose Open Anyway in Privacy & Security. Not affiliated with Monkeytype. Removal requests: contact@meo.in.th"
+            --notes "**macOS** (Apple Silicon, macOS 13 or later): ThocKey-*.pkg. Not notarized: if macOS blocks it, choose Open Anyway in Privacy & Security.<br>**Windows x64**: ThocKey-*-windows-x64.exe. Unsigned, so SmartScreen warns; choose More info, then Run anyway. It needs no install.<br>Not affiliated with Monkeytype. Removal requests: contact@meo.in.th"
       - name: Remove keys
         if: always()
         run: rm -f "$RUNNER_TEMP/sign.p12" "$HOME/.config/thock/update.key"
