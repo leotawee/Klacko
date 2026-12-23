@@ -17,11 +17,13 @@ ThocKey lives in the menu bar and the Dock. A small settings window turns the so
 - macOS 13 or later
 - Apple Silicon (arm64)
 
-Versions of macOS older than 27 have not been tested. A Windows x64 version is experimental and has no release yet.
+Versions of macOS older than 27 have not been tested. A Windows x64 version is experimental; see below.
 
 ### Windows x64 (experimental)
 
-Cross-compile with mingw-w64 (`brew install mingw-w64`):
+Download `ThocKey-<version>-windows-x64.exe` from [Releases](https://github.com/leotawee/ThocKey/releases). It needs no install. The exe is not code-signed, so SmartScreen warns: choose **More info**, then **Run anyway**.
+
+To build it yourself, cross-compile with mingw-w64 (`brew install mingw-w64`):
 
 ```sh
 make windows    # build/thock.exe
