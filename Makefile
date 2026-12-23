@@ -31,7 +31,7 @@ build/thock.exe: windows/thock.c windows/thock.rc windows/thock.ico src/wav.h
 	mkdir -p build
 	cd windows && $(MINGW)-windres thock.rc ../build/thock.res.o
 	$(MINGW)-gcc -O2 -Wall -Wextra -municode -mwindows -static -s -o $@ windows/thock.c build/thock.res.o \
-	  -lxaudio2_8 -lwinhttp -lcomctl32 -lole32 -lshell32 -ladvapi32 -luser32 -lgdi32
+	  -lxaudio2_8 -lwinhttp -lcomctl32 -luxtheme -lole32 -lshell32 -ladvapi32 -luser32 -lgdi32
 
 all: build/.signed
 

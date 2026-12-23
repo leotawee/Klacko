@@ -9,6 +9,7 @@
 #include <shellapi.h>
 #include <winhttp.h>
 #include <commctrl.h>
+#include <uxtheme.h>
 #include <xaudio2.h>
 #include <wchar.h>
 #include "../src/wav.h"
@@ -271,22 +272,72 @@ static LRESULT CALLBACK on_key(int code, WPARAM w, LPARAM l) {
 
 // ---- settings window ------------------------------------------------------------
 
-// Standard Win32 controls, one row each. Shown on start and by a left-click on the tray icon;
-// closing it only hides it, the tray icon stays. Every action goes through command().
-static void settings_sync(void) {
-    if (!settings) return;
-    SendMessageW(GetDlgItem(settings, G_STATUS), WM_SETTEXT, 0,
-                (LPARAM)(!enabled      ? L"off"
-                         : !ngeneric   ? L"no sound pack"
-                         : downloading ? L"downloading sounds..."
-                                       : L"running"));
-    SendMessageW(GetDlgItem(settings, G_ENABLED), BM_SETCHECK, enabled ? BST_CHECKED : 0, 0);
-    SendMessageW(GetDlgItem(settings, G_VOLUME), TBM_SETPOS, TRUE, volume);
-    EnableWindow(GetDlgItem(settings, G_DOWNLOAD), !ngeneric && !downloading);
+// Same look as the macOS app: black, white, one grey, monospace, square outlines, no title bar.
+// Rows are painted here and found again by their y position. The trackbar and the pack list are
+// real controls so dragging, the keyboard and the dropdown keep working; they are restyled to match.
+// Shown on start and by a left-click on the tray icon. Closing only hides it. Every action goes
+// through command().
+
+#define FG RGB(255, 255, 255)
+#define DIM RGB(140, 140, 140)
+#define LINE RGB(64, 64, 64)
+#define EDGE RGB(102, 102, 102) // control outlines: 3:1 against black
+#define BG RGB(0, 0, 0)
+#define WIN_W 420
+#define PAD 20
+#define ROW_H 24
+#define STEP 36
+
+enum { R_STATUS, R_ENABLED, R_VOLUME, R_PACK, R_DOWNLOAD, R_OPEN_FOLDER, R_QUIT, R_COUNT, R_CLOSE };
+
+static HFONT mono, mono_bold;
+static HBRUSH bg_brush;
+static int hover = -1; // row under the mouse, or -1
+
+static int row_y(int row) {
+    return 78 + row * STEP + (row > R_PACK ? 16 : 0);
 }
 
-// Only when the packs on disk may have changed (window opened, download finished): rebuilding it on
-// every notification would reselect the saved pack while the user is still choosing.
+static RECT close_rect(void) {
+    return (RECT){WIN_W - PAD - ROW_H, PAD, WIN_W - PAD, PAD + ROW_H};
+}
+
+// What the mouse is over: a row, the close box, or -1.
+static int hit(int x, int y) {
+    RECT close = close_rect();
+    if (PtInRect(&close, (POINT){x, y})) return R_CLOSE;
+    if (x < PAD || x >= WIN_W - PAD) return -1;
+    for (int row = 0; row < R_COUNT; row++)
+        if (y >= row_y(row) - 4 && y < row_y(row) + ROW_H + 4) return row;
+    return -1;
+}
+
+// Rows that do something when clicked; the download row only while there is no pack.
+static bool clickable(int target) {
+    return target == R_CLOSE || target == R_ENABLED || target == R_OPEN_FOLDER || target == R_QUIT ||
+           (target == R_DOWNLOAD && !ngeneric && !downloading);
+}
+
+static RECT row_rect(int row) {
+    return (RECT){PAD, row_y(row), WIN_W - PAD, row_y(row) + ROW_H};
+}
+
+static const wchar_t *status_text(void) {
+    return !enabled      ? L"off"
+           : !ngeneric   ? L"no sound pack"
+           : downloading ? L"downloading sounds..."
+                         : L"running";
+}
+
+static void settings_sync(void) {
+    if (!settings) return;
+    HWND slider = GetDlgItem(settings, G_VOLUME);
+    SendMessageW(slider, TBM_SETPOS, TRUE, volume);
+    InvalidateRect(settings, NULL, FALSE);
+}
+
+// Only when the packs on disk may have changed (window opened, dropdown opened, download finished):
+// rebuilding it on every notification would reselect the saved pack while the user is still choosing.
 static void settings_fill_packs(void) {
     if (!settings) return;
     HWND list = GetDlgItem(settings, G_PACK);
@@ -294,12 +345,13 @@ static void settings_fill_packs(void) {
     wchar_t wanted[64] = L"";
     DWORD size = sizeof wanted;
     RegGetValueW(HKEY_CURRENT_USER, KEY, L"pack", RRF_RT_REG_SZ, NULL, wanted, &size);
-    int n = list_packs(), selected = 0;
+    int n = list_packs(), selected = -1;
     for (int i = 0; i < n; i++) {
         SendMessageW(list, CB_ADDSTRING, 0, (LPARAM)packnames[i]);
         if (!wcscmp(packnames[i], wanted)) selected = i;
     }
-    SendMessageW(list, CB_SETCURSEL, n ? selected : -1, 0);
+    SendMessageW(list, CB_SETCURSEL, selected, 0);
+    InvalidateRect(settings, NULL, FALSE);
 }
 
 static void open_settings(void) {
@@ -310,9 +362,100 @@ static void open_settings(void) {
     SetForegroundWindow(settings);
 }
 
+// ---- painting --------------------------------------------------------------------
+
+// An explicit length: TextOutW with -1 drew nothing on this toolchain.
+static void draw_text(HDC dc, int x, int y, const wchar_t *text, COLORREF color) {
+    SetTextColor(dc, color);
+    TextOutW(dc, x, y, text, (int)wcslen(text));
+}
+
+static void draw_outline(HDC dc, RECT r, COLORREF color) {
+    HBRUSH brush = CreateSolidBrush(color);
+    FrameRect(dc, &r, brush);
+    DeleteObject(brush);
+}
+
+// A square outline with the title inside; white and inverted while the mouse is over it.
+static void draw_button(HDC dc, int row, const wchar_t *title, bool enabled_row) {
+    RECT r = row_rect(row);
+    bool lit = enabled_row && hover == row;
+    if (lit) {
+        HBRUSH brush = CreateSolidBrush(FG);
+        FillRect(dc, &r, brush);
+        DeleteObject(brush);
+    }
+    draw_outline(dc, r, lit ? FG : EDGE);
+    SIZE size;
+    GetTextExtentPoint32W(dc, title, (int)wcslen(title), &size);
+    draw_text(dc, r.left + 12, r.top + (ROW_H - size.cy) / 2, title,
+              !enabled_row ? DIM : lit ? BG : FG);
+}
+
+static void draw_row(HDC dc, int row) {
+    RECT r = row_rect(row);
+    switch (row) {
+    case R_STATUS: {
+        // [x] running, [ ] off, [!] no sound pack, [.] downloading
+        const wchar_t *mark = !enabled ? L"[ ]" : !ngeneric ? L"[!]" : downloading ? L"[.]" : L"[x]";
+        draw_text(dc, r.left, r.top, mark, FG);
+        draw_text(dc, r.left + 48, r.top, status_text(), FG);
+        break;
+    }
+    case R_ENABLED:
+        draw_text(dc, r.left, r.top, enabled ? L"[x] play typing sound" : L"[ ] play typing sound", FG);
+        break;
+    case R_VOLUME:
+        draw_text(dc, r.left, r.top, L"volume", DIM);
+        break;
+    case R_PACK:
+        draw_text(dc, r.left, r.top, L"sound pack", DIM);
+        break;
+    case R_DOWNLOAD:
+        draw_button(dc, row, ngeneric ? L"sounds installed" : L"download a monkeytype pack", !ngeneric && !downloading);
+        break;
+    case R_OPEN_FOLDER:
+        draw_button(dc, row, L"show sounds folder", true);
+        break;
+    case R_QUIT:
+        draw_button(dc, row, L"quit thocKey", true);
+        break;
+    }
+}
+
+static void on_paint(HWND h) {
+    PAINTSTRUCT ps;
+    HDC dc = BeginPaint(h, &ps);
+    RECT client;
+    GetClientRect(h, &client);
+    FillRect(dc, &client, bg_brush);
+    SetBkMode(dc, TRANSPARENT);
+    // header: the name in bold, then what it is, then the close box on the right
+    SelectObject(dc, mono_bold);
+    draw_text(dc, PAD, PAD, L"thocKey", FG);
+    SelectObject(dc, mono);
+    draw_text(dc, PAD, PAD + 26, L"typing sound - monkeytype style", DIM);
+    RECT close = close_rect();
+    bool close_lit = hover == R_CLOSE;
+    if (close_lit) {
+        HBRUSH brush = CreateSolidBrush(FG);
+        FillRect(dc, &close, brush);
+        DeleteObject(brush);
+    }
+    draw_outline(dc, close, close_lit ? FG : EDGE);
+    draw_text(dc, close.left + 9, close.top + 5, L"x", close_lit ? BG : FG);
+    // one rule under the header
+    draw_outline(dc, (RECT){PAD, 68, WIN_W - PAD, 69}, LINE);
+    for (int row = 0; row < R_COUNT; row++) draw_row(dc, row);
+    EndPaint(h, &ps);
+}
+
+// ---- input -----------------------------------------------------------------------
+
 static void save_volume(HWND slider) {
     volume = (DWORD)SendMessageW(slider, TBM_GETPOS, 0, 0);
     reg_set(L"volume", REG_DWORD, &volume, sizeof volume);
+    InvalidateRect(settings, NULL, FALSE);
 }
 
 static void on_settings_command(HWND control, int notification) {
@@ -325,9 +468,6 @@ static void on_settings_command(HWND control, int notification) {
     } else if (id == G_PACK && notification == CBN_SELCHANGE) {
         int index = (int)SendMessageW(control, CB_GETCURSEL, 0, 0);
         if (index >= 0 && index < list_packs()) command(ID_PACK + index);
-    } else if (id == G_DOWNLOAD || id == G_OPEN_FOLDER || id == G_ABOUT || id == G_QUIT) {
-        if (notification != BN_CLICKED) return;
-        command(id == G_DOWNLOAD ? ID_DOWNLOAD : id == G_OPEN_FOLDER ? ID_FOLDER : id == G_ABOUT ? ID_ABOUT : ID_QUIT);
     } else {
         return;
     }
@@ -335,47 +475,114 @@ static void on_settings_command(HWND control, int notification) {
     settings_sync();
 }
 
+static void click(int x, int y) {
+    int row = hit(x, y);
+    if (!clickable(row)) return;
+    switch (row) {
+    case R_CLOSE:
+        ShowWindow(settings, SW_HIDE);
+        return;
+    case R_ENABLED:
+        command(ID_ENABLED);
+        break;
+    case R_DOWNLOAD:
+        if (!ngeneric && !downloading) command(ID_DOWNLOAD);
+        break;
+    case R_OPEN_FOLDER:
+        command(ID_FOLDER);
+        break;
+    case R_QUIT:
+        command(ID_QUIT);
+        break;
+    }
+    tray(NIM_MODIFY);
+    settings_sync();
+}
+
+// Black background and white text for the two real controls and for every child window of the
+// pack list (its field and its dropdown). Windows asks the parent before painting them.
+static HBRUSH control_colors(HDC dc) {
+    SetBkMode(dc, TRANSPARENT);
+    SetTextColor(dc, FG);
+    SetBkColor(dc, BG);
+    return bg_brush;
+}
+
 static LRESULT CALLBACK on_settings(HWND h, UINT m, WPARAM w, LPARAM l) {
     if (m == WM_CLOSE) {
         ShowWindow(h, SW_HIDE);
         return 0;
+    } else if (m == WM_ERASEBKGND) {
+        return 1; // the whole window is painted in one go, no flicker
+    } else if (m == WM_PAINT) {
+        on_paint(h);
+        return 0;
     } else if (m == WM_HSCROLL && l) { // the trackbar reports here, not through WM_COMMAND
         if (LOWORD(w) == TB_ENDTRACK) save_volume((HWND)l);
+        else {
+            volume = (DWORD)SendMessageW((HWND)l, TBM_GETPOS, 0, 0);
+            InvalidateRect(h, NULL, FALSE);
+        }
         return 0;
-    } else if (m == WM_COMMAND && l) // l is 0 for menu commands; this window has no menu
+    } else if (m == WM_CTLCOLORSTATIC || m == WM_CTLCOLOREDIT || m == WM_CTLCOLORLISTBOX || m == WM_CTLCOLORBTN)
+        return (LRESULT)control_colors((HDC)w);
+    else if (m == WM_COMMAND && l) { // l is 0 for menu commands; this window has no menu
         on_settings_command((HWND)l, HIWORD(w));
+    }
+    else if (m == WM_MOUSEMOVE) {
+        int target = hit((int)LOWORD(l), (int)HIWORD(l));
+        SetCursor(LoadCursorW(NULL, clickable(target) ? IDC_HAND : IDC_ARROW));
+        if (target != hover) {
+            hover = target;
+            InvalidateRect(h, NULL, FALSE);
+            TRACKMOUSEEVENT leave = {.cbSize = sizeof leave, .dwFlags = TME_LEAVE, .hwndTrack = h};
+            TrackMouseEvent(&leave);
+        }
+    } else if (m == WM_MOUSELEAVE) {
+        hover = -1;
+        InvalidateRect(h, NULL, FALSE);
+    } else if (m == WM_LBUTTONDOWN) {
+        SetFocus(h);
+        click((int)LOWORD(l), (int)HIWORD(l));
+        return 0;
+    }
     return DefWindowProcW(h, m, w, l);
 }
+
+// ---- creation --------------------------------------------------------------------
 
 static HWND add_control(HWND parent, const wchar_t *name, DWORD style, int x, int y, int width, int height, int id,
                         const wchar_t *text) {
     HWND control = CreateWindowExW(0, name, text, WS_CHILD | WS_VISIBLE | style, x, y, width, height, parent,
                                    (HMENU)(INT_PTR)id, GetModuleHandleW(NULL), NULL);
-    SendMessageW(control, WM_SETFONT, (WPARAM)GetStockObject(DEFAULT_GUI_FONT), MAKELPARAM(TRUE, 0));
+    SendMessageW(control, WM_SETFONT, (WPARAM)mono, MAKELPARAM(TRUE, 0));
+    SetWindowTheme(control, L"", L""); // no Windows visual style: the colours below apply instead
     return control;
 }
 
 static void create_settings(HINSTANCE instance) {
     INITCOMMONCONTROLSEX controls = {.dwSize = sizeof controls, .dwICC = ICC_BAR_CLASSES};
     InitCommonControlsEx(&controls);
-    WNDCLASSW class = {.lpfnWndProc = on_settings, .hInstance = instance, .hIcon = LoadIconW(instance, MAKEINTRESOURCEW(1)),
-                       .hbrBackground = (HBRUSH)(COLOR_BTNFACE + 1), .lpszClassName = L"ThocKeySettings"};
+    mono = CreateFontW(-15, 0, 0, 0, FW_REGULAR, FALSE, FALSE, FALSE, DEFAULT_CHARSET, OUT_DEFAULT_PRECIS,
+                       CLIP_DEFAULT_PRECIS, CLEARTYPE_QUALITY, FIXED_PITCH | FF_MODERN, L"Consolas");
+    mono_bold = CreateFontW(-19, 0, 0, 0, FW_BOLD, FALSE, FALSE, FALSE, DEFAULT_CHARSET, OUT_DEFAULT_PRECIS,
+                            CLIP_DEFAULT_PRECIS, CLEARTYPE_QUALITY, FIXED_PITCH | FF_MODERN, L"Consolas");
+    bg_brush = CreateSolidBrush(BG);
+    WNDCLASSW class = {.style = CS_DBLCLKS, .lpfnWndProc = on_settings, .hInstance = instance,
+                       .hIcon = LoadIconW(instance, MAKEINTRESOURCEW(1)), .hbrBackground = bg_brush,
+                       .lpszClassName = L"ThocKeySettings"};
     RegisterClassW(&class);
-    settings = CreateWindowExW(0, L"ThocKeySettings", APP, WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU | WS_MINIMIZEBOX,
-                               CW_USEDEFAULT, CW_USEDEFAULT, 356, 318, window, NULL, instance, NULL);
+    RECT want = {0, 0, WIN_W, row_y(R_QUIT) + ROW_H + PAD};
+    settings = CreateWindowExW(0, L"ThocKeySettings", APP, WS_POPUP | WS_SYSMENU | WS_MINIMIZEBOX, CW_USEDEFAULT,
+                               CW_USEDEFAULT, want.right, want.bottom, window, NULL, instance, NULL);
     if (!settings) return;
-    add_control(settings, L"STATIC", SS_LEFT, 12, 12, 316, 18, G_STATUS, L"");
-    add_control(settings, L"BUTTON", BS_AUTOCHECKBOX | WS_TABSTOP, 12, 40, 316, 22, G_ENABLED, L"Play typing sound");
-    add_control(settings, L"STATIC", SS_LEFT, 12, 72, 316, 18, 0, L"Volume");
-    HWND slider = add_control(settings, TRACKBAR_CLASSW, TBS_HORZ | TBS_AUTOTICKS | WS_TABSTOP, 12, 90, 316, 30, G_VOLUME, L"");
+    HWND slider = add_control(settings, TRACKBAR_CLASSW, TBS_HORZ | TBS_NOTICKS | WS_TABSTOP, PAD, row_y(R_VOLUME) + 1,
+                              WIN_W - 2 * PAD, ROW_H - 2, G_VOLUME, L"");
     SendMessageW(slider, TBM_SETRANGE, TRUE, MAKELONG(0, 100));
     SendMessageW(slider, TBM_SETTICFREQ, 20, 0);
-    add_control(settings, L"STATIC", SS_LEFT, 12, 132, 100, 18, 0, L"Sound pack");
-    add_control(settings, L"COMBOBOX", CBS_DROPDOWNLIST | WS_TABSTOP | WS_VSCROLL, 116, 128, 212, 200, G_PACK, L"");
-    add_control(settings, L"BUTTON", BS_PUSHBUTTON | WS_TABSTOP, 12, 162, 316, 28, G_DOWNLOAD, L"Download default sounds");
-    add_control(settings, L"BUTTON", BS_PUSHBUTTON | WS_TABSTOP, 12, 198, 316, 28, G_OPEN_FOLDER, L"Open sounds folder");
-    add_control(settings, L"BUTTON", BS_PUSHBUTTON | WS_TABSTOP, 12, 234, 152, 28, G_ABOUT, L"About");
-    add_control(settings, L"BUTTON", BS_PUSHBUTTON | WS_TABSTOP, 176, 234, 152, 28, G_QUIT, L"Quit ThocKey");
+    // A standard list, not owner-drawn: its dropdown, keyboard and selection are already proven to work.
+    add_control(settings, L"COMBOBOX", CBS_DROPDOWNLIST | WS_TABSTOP | WS_VSCROLL, PAD + 120, row_y(R_PACK) - 3,
+                WIN_W - 2 * PAD - 120, 200, G_PACK, L"");
 }
 
 // ---- tray -----------------------------------------------------------------------
