@@ -1,5 +1,5 @@
 LABEL   := io.github.vactuzx-dot.thock
-VERSION := 0.1.10
+VERSION := 0.1.11
 # A stable certificate keeps the Accessibility grant across updates; ad-hoc (-) does not.
 SIGN    := $(shell security find-identity -v -p codesigning | grep -q '"Thock Signing"' && echo "Thock Signing" || echo -)
 # Must match LSMinimumSystemVersion; without it the build requires the build machine's macOS.
@@ -23,16 +23,20 @@ test:
 	mkdir -p build
 	cc -Wall -Wextra -Wno-unused-function -fsanitize=address,undefined -o build/wav_test tests/wav_test.c
 	build/wav_test
+	cc -Wall -Wextra -Wno-unused-function -fsanitize=address,undefined -o build/update_test tests/update_test.c $(ED25519)
+	build/update_test
 
 # Windows x64: cross-compiled (brew install mingw-w64) and packed as an MSI by wixl (brew install
 # msitools). Not built by `release`.
 MINGW := x86_64-w64-mingw32
+# Ed25519 for checking update signatures: Monocypher 4.0.2, unchanged (Windows has none built in).
+ED25519 := third_party/monocypher/monocypher.c third_party/monocypher/monocypher-ed25519.c
 windows: $(MSI)
 
-build/thock.exe: windows/thock.c windows/thock.rc windows/thock.ico src/wav.h
+build/thock.exe: windows/thock.c windows/update.h $(ED25519) windows/thock.rc windows/thock.ico src/wav.h Makefile
 	mkdir -p build
 	cd windows && $(MINGW)-windres thock.rc ../build/thock.res.o
-	$(MINGW)-gcc -O2 -Wall -Wextra -municode -mwindows -static -s -o $@ windows/thock.c build/thock.res.o \
+	$(MINGW)-gcc -O2 -Wall -Wextra -municode -mwindows -static -s -DVERSION='"$(VERSION)"' -o $@ windows/thock.c $(ED25519) build/thock.res.o \
 	  -lxaudio2_8 -lwinhttp -lcomctl32 -luxtheme -lole32 -lshell32 -ladvapi32 -luser32 -lgdi32
 
 # The installer's own code, see windows/installer.c.

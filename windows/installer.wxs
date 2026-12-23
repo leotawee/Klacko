@@ -38,8 +38,10 @@
     <Binary Id="InstallerCA" SourceFile="build/thock-ca.dll" />
     <CustomAction Id="CloseThocKey" BinaryKey="InstallerCA" DllEntry="CloseThocKey" />
     <CustomAction Id="LaunchThocKey" BinaryKey="InstallerCA" DllEntry="LaunchThocKey" />
+    <CustomAction Id="ForgetThocKey" BinaryKey="InstallerCA" DllEntry="ForgetThocKey" />
     <InstallExecuteSequence>
       <Custom Action="CloseThocKey" After="CostFinalize" />
+      <Custom Action="ForgetThocKey" After="InstallInitialize">REMOVE="ALL" AND NOT UPGRADINGPRODUCTCODE</Custom>
       <Custom Action="LaunchThocKey" After="InstallFinalize">NOT (REMOVE="ALL") AND UILevel&lt;&gt;2</Custom>
     </InstallExecuteSequence>
   </Product>

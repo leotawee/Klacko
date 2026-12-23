@@ -22,6 +22,16 @@ __declspec(dllexport) UINT WINAPI CloseThocKey(MSIHANDLE install) {
     return 0;
 }
 
+// An uninstalled ThocKey must not stay in the account's start-up list. Not run on upgrades, so
+// the choice made in Settings survives them.
+__declspec(dllexport) UINT WINAPI ForgetThocKey(MSIHANDLE install) {
+    (void)install;
+    RegDeleteKeyValueW(HKEY_CURRENT_USER, L"Software\\Microsoft\\Windows\\CurrentVersion\\Run", L"ThocKey");
+    RegDeleteKeyValueW(HKEY_CURRENT_USER,
+                       L"Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\StartupApproved\\Run", L"ThocKey");
+    return 0;
+}
+
 // Opens the copy that was just installed, as the macOS package's postinstall does.
 __declspec(dllexport) UINT WINAPI LaunchThocKey(MSIHANDLE install) {
     wchar_t folder[MAX_PATH - 16], exe[MAX_PATH];

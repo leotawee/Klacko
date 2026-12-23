@@ -373,6 +373,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var pending: Updater.Release?
     private var updating = false
     private let updateItem = NSMenuItem(title: "Check for updates", action: #selector(updatePressed), keyEquivalent: "")
+    private let packMenuItem = NSMenuItem(title: "Sound pack", action: nil, keyEquivalent: "")
+    private let downloadMenuItem = NSMenuItem(title: "Download a pack", action: nil, keyEquivalent: "")
     private var ticks = 0
 
     // The engine's state as the UI shows it. The settings controller reads this too.
@@ -440,6 +442,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         menu.delegate = self
         menu.addItem(toggleItem)
         menu.addItem(volumeItem())
+        menu.addItem(.separator())
+        menu.addItem(packMenuItem)
+        menu.addItem(downloadMenuItem)
+        menu.addItem(NSMenuItem(title: "Open sounds folder", action: #selector(openSoundsFolder), keyEquivalent: ""))
+        menu.addItem(NSMenuItem(title: "About ThocKey", action: #selector(showAbout), keyEquivalent: ""))
         menu.addItem(.separator())
         menu.addItem(privacyItem)
         menu.addItem(packItem)
@@ -623,7 +630,52 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         if settings.window?.isVisible == true { settings.refresh(state: state) }
     }
 
-    func menuNeedsUpdate(_ menu: NSMenu) { refresh() }
+    // Built on every open: the disk is scanned once per open, not by the one-second tick.
+    func menuNeedsUpdate(_ menu: NSMenu) {
+        refresh()
+        reloadPackMenus()
+    }
+
+    private func reloadPackMenus() {
+        let installed = Packs.installed()
+        let packs = NSMenu()
+        let current = prefs.string(forKey: "pack")
+        for folder in installed {
+            let item = NSMenuItem(title: packTitle(folder), action: #selector(packChosen(_:)), keyEquivalent: "")
+            item.target = self
+            item.representedObject = folder
+            item.state = folder == current ? .on : .off
+            packs.addItem(item)
+        }
+        packMenuItem.submenu = packs
+        packMenuItem.isEnabled = !installed.isEmpty
+
+        let downloads = NSMenu()
+        for (index, pack) in Packs.monkeytype.enumerated() {
+            let item = NSMenuItem(title: pack.name, action: #selector(menuDownloadChosen(_:)), keyEquivalent: "")
+            item.target = self
+            item.tag = index
+            downloads.addItem(item)
+        }
+        downloadMenuItem.submenu = downloads
+        downloadMenuItem.isEnabled = !settings.downloading
+    }
+
+    @objc private func packChosen(_ sender: NSMenuItem) {
+        guard let folder = sender.representedObject as? String else { return }
+        prefs.set(folder, forKey: "pack")
+        restartEngine() // a pack change takes a fresh start
+    }
+
+    // Settings opens first: it shows the spinner and the result when the download ends.
+    @objc private func menuDownloadChosen(_ sender: NSMenuItem) {
+        openSettings()
+        settings.download(Packs.monkeytype[sender.tag])
+    }
+
+    @objc private func openSoundsFolder() { settings.showFolder() }
+
+    @objc private func showAbout() { settings.showInfo() }
 
     // Opening ThocKey.app while it is already running shows Settings.
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows: Bool) -> Bool {
@@ -772,12 +824,18 @@ private func fetchPack(from base: URL, name: String, into folder: URL) -> Int {
     return files.count
 }
 
+// "click4-nk-creams" reads as "nk creams"; the folder name itself stays on the item.
+fileprivate func packTitle(_ folder: String) -> String {
+    folder.replacingOccurrences(of: "^click[0-9]+-", with: "", options: .regularExpression)
+        .replacingOccurrences(of: "-", with: " ")
+}
+
 // The [i] window: who made this, whose sounds these are, and where to ask for a removal.
 private enum About {
     static func panel() -> NSWindow {
         let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? ""
         let lines: [(String, NSColor)] = [
-            ("thockey \(version)", Theme.fg),
+            ("ThocKey \(version)", Theme.fg),
             ("made by leotawee", Theme.fg),
             ("", Theme.dim),
             ("sounds: monkeytype (GPL-3.0)", Theme.dim),
@@ -819,16 +877,16 @@ final class SettingsWindowController: NSWindowController {
     private let morePopup = NSPopUpButton()
     private let spinner = Theme.label("", Theme.dim, size: 12)
     private var spinnerTimer: Timer?
-    private var downloading = false
+    fileprivate var downloading = false
     private let notice = Theme.label("", Theme.dim, size: 12)
     private let updateText = Theme.label("", Theme.dim, size: 12)
     private let updateButton = Theme.button("check for updates", target: nil, action: #selector(updatePressed))
     private let accessRow = NSStackView()
     private var soundRows: [NSView] = []
     private var root: NSStackView?
-    private let loginCheck = Theme.checkbox("start thockey at login", target: nil, action: #selector(loginChanged))
+    private let loginCheck = Theme.checkbox("start ThocKey at login", target: nil, action: #selector(loginChanged))
     private let privacyButton = Theme.button("open privacy settings", target: nil, action: #selector(openPrivacy))
-    private let revealButton = Theme.button("show thockey in finder", target: nil, action: #selector(revealThock))
+    private let revealButton = Theme.button("show ThocKey in finder", target: nil, action: #selector(revealThock))
 
     init() {
         super.init(window: Panel())
@@ -859,7 +917,7 @@ final class SettingsWindowController: NSWindowController {
         morePopup.pullsDown = true
         morePopup.action = #selector(downloadChosen)
 
-        let title = Theme.label("thockey", size: 20, bold: true)
+        let title = Theme.label("ThocKey", size: 20, bold: true)
         let subtitle = Theme.label("typing sound · monkeytype style", Theme.dim, size: 11)
         let titles = NSStackView(views: [title, subtitle])
         titles.orientation = .vertical
@@ -884,7 +942,7 @@ final class SettingsWindowController: NSWindowController {
         let buttons = wide(NSStackView(views: [
             Theme.button("show sounds folder", target: self, action: #selector(showFolder)),
             NSView(),
-            Theme.button("quit thockey", target: self, action: #selector(quit)),
+            Theme.button("quit ThocKey", target: self, action: #selector(quit)),
         ]))
 
         let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? ""
@@ -997,9 +1055,7 @@ final class SettingsWindowController: NSWindowController {
         packPopup.removeAllItems()
         // "click4-nk-creams" reads as "nk creams"; the folder name stays on the item.
         for folder in installed {
-            let title = folder.replacingOccurrences(of: "^click[0-9]+-", with: "", options: .regularExpression)
-                .replacingOccurrences(of: "-", with: " ")
-            let item = NSMenuItem(title: title, action: nil, keyEquivalent: "")
+            let item = NSMenuItem(title: packTitle(folder), action: nil, keyEquivalent: "")
             item.representedObject = folder
             packPopup.menu?.addItem(item)
         }
@@ -1065,8 +1121,9 @@ final class SettingsWindowController: NSWindowController {
         download(Packs.monkeytype[index - 1])
     }
 
-    // The spinner runs while fetchPack works off the main thread.
-    private func download(_ pack: (id: Int, name: String)) {
+    // The spinner runs while fetchPack works off the main thread. Also called from the tray menu.
+    fileprivate func download(_ pack: (id: Int, name: String)) {
+        guard !downloading else { return } // the menu and Settings both lead here
         let folder = kPacksDir.appendingPathComponent(Packs.folderName(id: pack.id, name: pack.name), isDirectory: true)
         downloading = true
         spin(true)
@@ -1113,7 +1170,7 @@ final class SettingsWindowController: NSWindowController {
 
     func downloadDefaultPack() { download((id: 4, name: "nk creams")) }
 
-    @objc private func showFolder() {
+    @objc fileprivate func showFolder() {
         try? FileManager.default.createDirectory(at: kPacksDir, withIntermediateDirectories: true)
         NSWorkspace.shared.activateFileViewerSelecting([kPacksDir])
     }
@@ -1122,7 +1179,7 @@ final class SettingsWindowController: NSWindowController {
 
     private lazy var about = About.panel()
 
-    @objc private func showInfo() {
+    @objc fileprivate func showInfo() {
         about.center()
         about.makeKeyAndOrderFront(nil)
     }

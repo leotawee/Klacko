@@ -33,6 +33,8 @@ jobs:
           printf %s "$UPDATE_KEY" | base64 -d > "$HOME/.config/thock/update.key"
           sh tools/ci-keychain.sh "$RUNNER_TEMP/sign.p12" "$SIGN_P12_PASSWORD"
       - run: make release
+      # Same key as the macOS zip; the Windows app installs nothing without it.
+      - run: swift tools/update-key.swift sign build/ThocKey-*-windows-x64.msi
       - name: Same certificate as earlier releases
         # Another certificate would drop every user's Accessibility permission.
         run: codesign -d -r- build/ThocKey.app 2>&1 | grep -q 800ca0598d6d10b87541287bf0fc16c690eadc17
@@ -41,7 +43,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           gh release create "$GITHUB_REF_NAME" build/ThocKey-*.pkg build/ThocKey-*.zip build/ThocKey-*.zip.sig \
-            build/ThocKey-*-windows-x64.msi \
+            build/ThocKey-*-windows-x64.msi build/ThocKey-*-windows-x64.msi.sig \
             --verify-tag --latest --title "ThocKey ${GITHUB_REF_NAME#v}" --generate-notes \
             --notes "**macOS** (Apple Silicon, macOS 13 or later): ThocKey-*.pkg. Not notarized: if macOS blocks it, choose Open Anyway in Privacy & Security.<br>**Windows x64**: ThocKey-*-windows-x64.msi. Double-click to install it for your Windows account; it needs no administrator rights and starts ThocKey when done. Not code-signed, so SmartScreen warns: choose More info, then Run anyway.<br>Not affiliated with Monkeytype. Removal requests: contact@meo.in.th"
       - name: Remove keys

@@ -21,7 +21,7 @@ Versions of macOS older than 27 have not been tested. A Windows x64 version is e
 
 ### Windows x64 (experimental)
 
-Download `ThocKey-<version>-windows-x64.msi` from [Releases](https://github.com/leotawee/ThocKey/releases) and double-click it. It installs for your Windows account without asking for administrator rights, and starts ThocKey when it is done. A newer MSI replaces the installed version the same way. To remove ThocKey, use **Settings › Apps**; your settings and sound packs stay.
+Download `ThocKey-<version>-windows-x64.msi` from [Releases](https://github.com/leotawee/ThocKey/releases) and double-click it. It installs for your Windows account without asking for administrator rights, and starts ThocKey when it is done. A newer MSI replaces the installed version the same way, and an installed copy offers it itself: it looks at launch and once a day, and **Yes** downloads the signed MSI, installs it and restarts ThocKey. To remove ThocKey, use **Settings › Apps**; your settings and sound packs stay.
 
 The installer is not code-signed, so SmartScreen warns: choose **More info**, then **Run anyway**.
 
@@ -31,7 +31,7 @@ To build it yourself, cross-compile with mingw-w64 and pack the installer with w
 make windows    # build/ThocKey-<version>-windows-x64.msi
 ```
 
-It opens a Settings window on start (sound on/off, volume, sound pack, download from the same list of Monkeytype packs as on macOS, sounds folder, about, quit) and keeps an icon in the system tray. Right-click the tray icon for the same menu, left-click it to bring Settings back; closing the window only hides it. Packs are stored in `%APPDATA%\thock\packs\`.
+It opens a Settings window on start (sound on/off, volume, sound pack, download from the same list of Monkeytype packs as on macOS, sounds folder, start at login, check for updates, about, quit) and keeps an icon in the system tray. Right-click the tray icon for the same menu, left-click it to bring Settings back; closing the window only hides it. Packs are stored in `%APPDATA%\thock\packs\`.
 
 ## Installation
 

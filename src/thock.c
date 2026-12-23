@@ -297,8 +297,10 @@ static CGEventRef on_event(CGEventTapProxy p, CGEventType type, CGEventRef ev, v
         // A press raises the key's flag; Caps Lock keeps its flag until the next press, so
         // compare with the previous event. Modifiers without their own file stay silent.
         CGEventFlags now = CGEventGetFlags(ev);
+        // Caps Lock changes its flag on every press, on or off, so both directions count (as on Windows).
         for (size_t i = 0; i < sizeof modflags / sizeof *modflags; i++)
-            if (modflags[i].code == key && (now & modflags[i].flag) && !(flags_seen & modflags[i].flag)) {
+            if (modflags[i].code == key && ((now ^ flags_seen) & modflags[i].flag) &&
+                ((now & modflags[i].flag) || modflags[i].flag == kCGEventFlagMaskAlphaShift)) {
                 Sound *s = special_for(key);
                 if (s) play(s);
             }

@@ -25,7 +25,7 @@ expect "the program is this build, not an older one" "$(cell File ThocKeyExe 4)"
 expect "Start Menu shortcut" "$(cell Shortcut StartMenu 2)/$(cell Shortcut StartMenu 5)" \
     "ProgramMenuFolder/[INSTALLFOLDER]ThocKey.exe"
 
-for action in CloseThocKey LaunchThocKey; do
+for action in CloseThocKey LaunchThocKey ForgetThocKey; do
     expect "$action comes from the installer DLL" "$(cell CustomAction $action 3)/$(cell CustomAction $action 4)" \
         "InstallerCA/$action"
 done
@@ -35,5 +35,8 @@ sequence() { cell InstallExecuteSequence "$1" 3; }
     fail "CloseThocKey must run after LaunchConditions and before InstallValidate: $(sequence CloseThocKey)"
 [ "$(sequence LaunchThocKey)" -gt "$(sequence InstallFinalize)" ] ||
     fail "LaunchThocKey must run after InstallFinalize: $(sequence LaunchThocKey)"
+
+expect "the start-up entry goes on uninstall, not on upgrade" "$(cell InstallExecuteSequence ForgetThocKey 2)" \
+    'REMOVE="ALL" AND NOT UPGRADINGPRODUCTCODE'
 
 echo "check-msi: ok ($msi, version $version)"
