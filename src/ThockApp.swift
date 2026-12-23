@@ -455,8 +455,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         refresh()
         timer = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] _ in self?.tick() }
         timer?.tolerance = 0.5 // lets macOS batch the wake-up with others
+        showAfterUpdate()
         firstRun()
         scheduleUpdates()
+    }
+
+    // The first launch of a new version shows Settings, so an update does not end hidden in the
+    // menu bar. Decided by the new copy: the one that restarts it is the old version.
+    private func showAfterUpdate() {
+        let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String
+        guard version != prefs.string(forKey: "lastVersion") else { return }
+        prefs.set(version, forKey: "lastVersion")
+        openSettings()
     }
 
     // Only an installed copy updates itself; a build folder or a disk image is left alone.
