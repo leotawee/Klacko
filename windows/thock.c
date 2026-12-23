@@ -282,6 +282,13 @@ static void settings_sync(void) {
                                        : L"running"));
     SendMessageW(GetDlgItem(settings, G_ENABLED), BM_SETCHECK, enabled ? BST_CHECKED : 0, 0);
     SendMessageW(GetDlgItem(settings, G_VOLUME), TBM_SETPOS, TRUE, volume);
+    EnableWindow(GetDlgItem(settings, G_DOWNLOAD), !ngeneric && !downloading);
+}
+
+// Only when the packs on disk may have changed (window opened, download finished): rebuilding it on
+// every notification would reselect the saved pack while the user is still choosing.
+static void settings_fill_packs(void) {
+    if (!settings) return;
     HWND list = GetDlgItem(settings, G_PACK);
     SendMessageW(list, CB_RESETCONTENT, 0, 0);
     wchar_t wanted[64] = L"";
@@ -293,27 +300,36 @@ static void settings_sync(void) {
         if (!wcscmp(packnames[i], wanted)) selected = i;
     }
     SendMessageW(list, CB_SETCURSEL, n ? selected : -1, 0);
-    EnableWindow(GetDlgItem(settings, G_DOWNLOAD), !ngeneric && !downloading);
 }
 
 static void open_settings(void) {
     if (!settings) return;
+    settings_fill_packs();
+    settings_sync();
     ShowWindow(settings, SW_SHOW);
     SetForegroundWindow(settings);
 }
 
-static void on_settings_command(int id, HWND control, int notification) {
-    if (id == G_ENABLED) {
+static void save_volume(HWND slider) {
+    volume = (DWORD)SendMessageW(slider, TBM_GETPOS, 0, 0);
+    reg_set(L"volume", REG_DWORD, &volume, sizeof volume);
+}
+
+static void on_settings_command(HWND control, int notification) {
+    int id = GetDlgCtrlID(control);
+    if (id == G_ENABLED && notification == BN_CLICKED) {
         enabled = SendMessageW(control, BM_GETCHECK, 0, 0) == BST_CHECKED;
         reg_set(L"enabled", REG_DWORD, &enabled, sizeof enabled);
+    } else if (id == G_PACK && notification == CBN_DROPDOWN) {
+        settings_fill_packs(); // a pack may have been added to the folder while the window was open
     } else if (id == G_PACK && notification == CBN_SELCHANGE) {
         int index = (int)SendMessageW(control, CB_GETCURSEL, 0, 0);
         if (index >= 0 && index < list_packs()) command(ID_PACK + index);
-    } else if (id == G_VOLUME && (notification == TB_THUMBPOSITION || notification == TB_ENDTRACK)) {
-        volume = (DWORD)SendMessageW(control, TBM_GETPOS, 0, 0);
-        reg_set(L"volume", REG_DWORD, &volume, sizeof volume);
     } else if (id == G_DOWNLOAD || id == G_OPEN_FOLDER || id == G_ABOUT || id == G_QUIT) {
+        if (notification != BN_CLICKED) return;
         command(id == G_DOWNLOAD ? ID_DOWNLOAD : id == G_OPEN_FOLDER ? ID_FOLDER : id == G_ABOUT ? ID_ABOUT : ID_QUIT);
+    } else {
+        return;
     }
     tray(NIM_MODIFY);
     settings_sync();
@@ -323,8 +339,11 @@ static LRESULT CALLBACK on_settings(HWND h, UINT m, WPARAM w, LPARAM l) {
     if (m == WM_CLOSE) {
         ShowWindow(h, SW_HIDE);
         return 0;
+    } else if (m == WM_HSCROLL && l) { // the trackbar reports here, not through WM_COMMAND
+        if (LOWORD(w) == TB_ENDTRACK) save_volume((HWND)l);
+        return 0;
     } else if (m == WM_COMMAND && l) // l is 0 for menu commands; this window has no menu
-        on_settings_command(LOWORD(w), (HWND)l, HIWORD(w));
+        on_settings_command((HWND)l, HIWORD(w));
     return DefWindowProcW(h, m, w, l);
 }
 
@@ -357,7 +376,6 @@ static void create_settings(HINSTANCE instance) {
     add_control(settings, L"BUTTON", BS_PUSHBUTTON | WS_TABSTOP, 12, 198, 316, 28, G_OPEN_FOLDER, L"Open sounds folder");
     add_control(settings, L"BUTTON", BS_PUSHBUTTON | WS_TABSTOP, 12, 234, 152, 28, G_ABOUT, L"About");
     add_control(settings, L"BUTTON", BS_PUSHBUTTON | WS_TABSTOP, 176, 234, 152, 28, G_QUIT, L"Quit ThocKey");
-    settings_sync();
 }
 
 // ---- tray -----------------------------------------------------------------------
@@ -428,6 +446,7 @@ static void command(int id) {
         return;
     }
     tray(NIM_MODIFY);
+    settings_sync(); // the tray menu changes the same values
 }
 
 static LRESULT CALLBACK on_message(HWND h, UINT m, WPARAM w, LPARAM l) {
@@ -444,6 +463,7 @@ static LRESULT CALLBACK on_message(HWND h, UINT m, WPARAM w, LPARAM l) {
             MessageBoxW(settings ? settings : h, L"Could not download the sounds from github.com. Try again from the tray menu.",
                         APP, MB_ICONWARNING);
         settings_sync();
+        settings_fill_packs();
     } else if (m == WM_DESTROY) {
         tray(NIM_DELETE);
         if (settings) DestroyWindow(settings);
@@ -498,10 +518,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE previous, PWSTR args, int show
         start_download();
         tray(NIM_MODIFY);
     }
-    if (settings) {
-        settings_sync();
-        ShowWindow(settings, SW_SHOW);
-    }
+    open_settings();
     MSG message;
     while (GetMessageW(&message, NULL, 0, 0) > 0) {
         TranslateMessage(&message);

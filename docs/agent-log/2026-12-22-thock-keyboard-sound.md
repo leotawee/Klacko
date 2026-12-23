@@ -165,6 +165,15 @@
 
 - **Action:** `windows/thock.c` +113: a Win32 Settings window (sound on/off, volume slider, pack list, download, folder, about, quit), shown on start and on left-click on the tray icon. `Makefile`: link `comctl32` and `gdi32`.
 - **Why:** Leo asked for a GUI on Windows; it had only a tray menu. He confirmed the Windows sound works on a real x64 PC.
-- **Result:** cross-build with zero warnings, `make test` ok, `InitCommonControlsEx` present in the import table. Not run on Windows yet.
+- **Result:** cross-build with zero warnings, `make test` ok, `InitCommonControlsEx` present in the import table.
 - **Dead ends:** (1) the first edit failed as a whole: a `@@:repn` hunk with no body. (2) My hunk split the `if/else if` chain in `on_message`, which would have made Quit stop working when Settings was open; caught by re-reading. (3) `tray` and `command` were used before their definitions; fixed with forward declarations.
 - **Lesson:** 📌 GENERAL: when a hunk closes a block in the middle of an `else if` chain, re-read the whole function after the edit, not only the changed lines.
+
+## [12:55] Windows: three real bugs found by review, then tested in the VM
+
+- **Bugs (all mine, in the first Settings window):** (1) the volume slider never saved: a trackbar notifies through `WM_HSCROLL`, not `WM_COMMAND`. (2) The pack list was rebuilt on every combo notification, so choosing a pack re-selected the old one. (3) Changes made from the tray menu never refreshed an open window.
+- **Fix:** handle `WM_HSCROLL` (save on `TB_ENDTRACK`); rebuild the pack list only on window open, on `CBN_DROPDOWN` and after a download; `command()` calls `settings_sync()`.
+- **Verification (Parallels VM "Windows 11x", ARM64 emulating x64, user session):** window shown on start; slider 40 → 80 saved as `volume=80` only on release; sound off/on saved `enabled=0/1`; pack switch `click4-nk-creams` ↔ `zz-test` saved each time; hide/show four times in a row; Quit button ends the process (`tasklist` confirms). VM cleaned (test pack, registry values, exe) and stopped again, as it was.
+- **How to run commands in the VM (cost 20 minutes to find):** `prlctl exec` must be run from `~/Parallels` (the folder holding the `.pvm`), with `--current-user`; without that flag it runs as SYSTEM in session 0 and a GUI never appears. `prlctl capture` works from anywhere. `prlctl exec "<cmd>" "a b"` passes arguments joined, so pass values through an environment variable.
+- **Dead ends:** guessing key names for `send-key-event` (never found the format); a PowerShell here-string passed inline (quoting broke); `FindWindowW` from the non-interactive session does not see a hidden window, which I first misread as "closing destroys the window" (it does not; `EnumWindows` showed it hidden).
+- **Lesson:** 📌 GENERAL: when a script cannot find a window, enumerate windows by process id before concluding the app destroyed it.
