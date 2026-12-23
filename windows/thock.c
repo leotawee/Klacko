@@ -288,7 +288,7 @@ static LRESULT CALLBACK on_key(int code, WPARAM w, LPARAM l) {
 #define ROW_H 24
 #define STEP 36
 
-enum { R_STATUS, R_ENABLED, R_VOLUME, R_PACK, R_DOWNLOAD, R_OPEN_FOLDER, R_QUIT, R_COUNT, R_CLOSE };
+enum { R_STATUS, R_ENABLED, R_VOLUME, R_PACK, R_DOWNLOAD, R_OPEN_FOLDER, R_QUIT, R_COUNT, R_CLOSE, R_ABOUT };
 
 static HFONT mono, mono_bold;
 static HBRUSH bg_brush;
@@ -302,10 +302,17 @@ static RECT close_rect(void) {
     return (RECT){WIN_W - PAD - ROW_H, PAD, WIN_W - PAD, PAD + ROW_H};
 }
 
-// What the mouse is over: a row, the close box, or -1.
+// The about box sits left of the close box, as on macOS.
+static RECT about_rect(void) {
+    return (RECT){WIN_W - PAD - ROW_H - 32, PAD, WIN_W - PAD - 32, PAD + ROW_H};
+}
+
+// What the mouse is over: a row, the close or about box, or -1.
 static int hit(int x, int y) {
     RECT close = close_rect();
     if (PtInRect(&close, (POINT){x, y})) return R_CLOSE;
+    RECT about = about_rect();
+    if (PtInRect(&about, (POINT){x, y})) return R_ABOUT;
     if (x < PAD || x >= WIN_W - PAD) return -1;
     for (int row = 0; row < R_COUNT; row++)
         if (y >= row_y(row) - 4 && y < row_y(row) + ROW_H + 4) return row;
@@ -314,8 +321,8 @@ static int hit(int x, int y) {
 
 // Rows that do something when clicked; the download row only while there is no pack.
 static bool clickable(int target) {
-    return target == R_CLOSE || target == R_ENABLED || target == R_OPEN_FOLDER || target == R_QUIT ||
-           (target == R_DOWNLOAD && !ngeneric && !downloading);
+    return target == R_CLOSE || target == R_ABOUT || target == R_ENABLED || target == R_OPEN_FOLDER ||
+           target == R_QUIT || (target == R_DOWNLOAD && !ngeneric && !downloading);
 }
 
 static RECT row_rect(int row) {
@@ -323,9 +330,10 @@ static RECT row_rect(int row) {
 }
 
 static const wchar_t *status_text(void) {
+    // "downloading" before "no sound pack": a download only ever runs while there is no pack.
     return !enabled      ? L"off"
-           : !ngeneric   ? L"no sound pack"
            : downloading ? L"downloading sounds..."
+           : !ngeneric   ? L"no sound pack"
                          : L"running";
 }
 
@@ -397,7 +405,7 @@ static void draw_row(HDC dc, int row) {
     switch (row) {
     case R_STATUS: {
         // [x] running, [ ] off, [!] no sound pack, [.] downloading
-        const wchar_t *mark = !enabled ? L"[ ]" : !ngeneric ? L"[!]" : downloading ? L"[.]" : L"[x]";
+        const wchar_t *mark = !enabled ? L"[ ]" : downloading ? L"[.]" : !ngeneric ? L"[!]" : L"[x]";
         draw_text(dc, r.left, r.top, mark, FG);
         draw_text(dc, r.left + 48, r.top, status_text(), FG);
         break;
@@ -405,9 +413,17 @@ static void draw_row(HDC dc, int row) {
     case R_ENABLED:
         draw_text(dc, r.left, r.top, enabled ? L"[x] play typing sound" : L"[ ] play typing sound", FG);
         break;
-    case R_VOLUME:
+    case R_VOLUME: {
         draw_text(dc, r.left, r.top, L"volume", DIM);
+        wchar_t percent[8];
+        swprintf(percent, 8, L"%u%%", volume);
+        RECT box = {r.right - 48, r.top, r.right, r.top + ROW_H};
+        draw_outline(dc, box, EDGE);
+        SIZE size;
+        GetTextExtentPoint32W(dc, percent, (int)wcslen(percent), &size);
+        draw_text(dc, box.right - 12 - size.cx, r.top, percent, FG);
         break;
+    }
     case R_PACK:
         draw_text(dc, r.left, r.top, L"sound pack", DIM);
         break;
@@ -444,6 +460,15 @@ static void on_paint(HWND h) {
     }
     draw_outline(dc, close, close_lit ? FG : EDGE);
     draw_text(dc, close.left + 9, close.top + 5, L"x", close_lit ? BG : FG);
+    RECT about = about_rect();
+    bool about_lit = hover == R_ABOUT;
+    if (about_lit) {
+        HBRUSH brush = CreateSolidBrush(FG);
+        FillRect(dc, &about, brush);
+        DeleteObject(brush);
+    }
+    draw_outline(dc, about, about_lit ? FG : EDGE);
+    draw_text(dc, about.left + 13, about.top + 5, L"i", about_lit ? BG : FG);
     // one rule under the header
     draw_outline(dc, (RECT){PAD, 68, WIN_W - PAD, 69}, LINE);
     for (int row = 0; row < R_COUNT; row++) draw_row(dc, row);
@@ -481,6 +506,9 @@ static void click(int x, int y) {
     switch (row) {
     case R_CLOSE:
         ShowWindow(settings, SW_HIDE);
+        return;
+    case R_ABOUT:
+        command(ID_ABOUT);
         return;
     case R_ENABLED:
         command(ID_ENABLED);
@@ -543,7 +571,13 @@ static LRESULT CALLBACK on_settings(HWND h, UINT m, WPARAM w, LPARAM l) {
         InvalidateRect(h, NULL, FALSE);
     } else if (m == WM_LBUTTONDOWN) {
         SetFocus(h);
-        click((int)LOWORD(l), (int)HIWORD(l));
+        if (clickable(hit((int)LOWORD(l), (int)HIWORD(l)))) {
+            click((int)LOWORD(l), (int)HIWORD(l));
+        } else {
+            // The window has no title bar: a press on empty space moves it, as on macOS.
+            ReleaseCapture();
+            SendMessageW(h, WM_NCLBUTTONDOWN, HTCAPTION, 0);
+        }
         return 0;
     }
     return DefWindowProcW(h, m, w, l);
@@ -576,8 +610,9 @@ static void create_settings(HINSTANCE instance) {
     settings = CreateWindowExW(0, L"ThocKeySettings", APP, WS_POPUP | WS_SYSMENU | WS_MINIMIZEBOX, CW_USEDEFAULT,
                                CW_USEDEFAULT, want.right, want.bottom, window, NULL, instance, NULL);
     if (!settings) return;
-    HWND slider = add_control(settings, TRACKBAR_CLASSW, TBS_HORZ | TBS_NOTICKS | WS_TABSTOP, PAD, row_y(R_VOLUME) + 1,
-                              WIN_W - 2 * PAD, ROW_H - 2, G_VOLUME, L"");
+    // Right of the "volume" label, like the pack list; the percentage is painted in the last 48 px.
+    HWND slider = add_control(settings, TRACKBAR_CLASSW, TBS_HORZ | TBS_NOTICKS | WS_TABSTOP, PAD + 120, row_y(R_VOLUME) + 1,
+                              WIN_W - 2 * PAD - 120 - 48, ROW_H - 2, G_VOLUME, L"");
     SendMessageW(slider, TBM_SETRANGE, TRUE, MAKELONG(0, 100));
     SendMessageW(slider, TBM_SETTICFREQ, 20, 0);
     // A standard list, not owner-drawn: its dropdown, keyboard and selection are already proven to work.
