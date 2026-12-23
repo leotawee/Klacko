@@ -8,6 +8,7 @@
 #include <windows.h>
 #include <shellapi.h>
 #include <winhttp.h>
+#include <commctrl.h>
 #include <xaudio2.h>
 #include <wchar.h>
 #include "../src/wav.h"
@@ -22,7 +23,8 @@
 #define WM_TRAY (WM_APP + 1)
 #define WM_PACK_DONE (WM_APP + 2)
 
-enum { ID_ENABLED = 1, ID_FOLDER, ID_DOWNLOAD, ID_ABOUT, ID_QUIT, ID_VOLUME = 100, ID_PACK = 300 }; // volume ids run up to ID_VOLUME + 100
+enum { ID_ENABLED = 1, ID_FOLDER, ID_DOWNLOAD, ID_SETTINGS, ID_ABOUT, ID_QUIT, ID_VOLUME = 100, ID_PACK = 300 }; // volume ids run up to ID_VOLUME + 100
+enum { G_STATUS = 1, G_ENABLED, G_VOLUME, G_PACK, G_DOWNLOAD, G_OPEN_FOLDER, G_ABOUT, G_QUIT };
 
 static const struct { DWORD vk; const char *name; bool modifier; } specials[] = {
     {VK_RETURN, "return", false},  {VK_TAB, "tab", false},        {VK_SPACE, "space", false},
@@ -41,10 +43,12 @@ static IXAudio2 *audio;
 static IXAudio2MasteringVoice *master;
 static IXAudio2SourceVoice *voices[VOICES];
 static HHOOK hook;
-static HWND window;
+static HWND window, settings;
 static wchar_t packs[MAX_PATH], packnames[50][64];
 static DWORD enabled = 1, volume = 40;
 static bool down[256], downloading;
+static void command(int id);
+static void tray(DWORD message);
 
 // ---- settings -------------------------------------------------------------------
 
@@ -265,6 +269,97 @@ static LRESULT CALLBACK on_key(int code, WPARAM w, LPARAM l) {
     return CallNextHookEx(NULL, code, w, l);
 }
 
+// ---- settings window ------------------------------------------------------------
+
+// Standard Win32 controls, one row each. Shown on start and by a left-click on the tray icon;
+// closing it only hides it, the tray icon stays. Every action goes through command().
+static void settings_sync(void) {
+    if (!settings) return;
+    SendMessageW(GetDlgItem(settings, G_STATUS), WM_SETTEXT, 0,
+                (LPARAM)(!enabled      ? L"off"
+                         : !ngeneric   ? L"no sound pack"
+                         : downloading ? L"downloading sounds..."
+                                       : L"running"));
+    SendMessageW(GetDlgItem(settings, G_ENABLED), BM_SETCHECK, enabled ? BST_CHECKED : 0, 0);
+    SendMessageW(GetDlgItem(settings, G_VOLUME), TBM_SETPOS, TRUE, volume);
+    HWND list = GetDlgItem(settings, G_PACK);
+    SendMessageW(list, CB_RESETCONTENT, 0, 0);
+    wchar_t wanted[64] = L"";
+    DWORD size = sizeof wanted;
+    RegGetValueW(HKEY_CURRENT_USER, KEY, L"pack", RRF_RT_REG_SZ, NULL, wanted, &size);
+    int n = list_packs(), selected = 0;
+    for (int i = 0; i < n; i++) {
+        SendMessageW(list, CB_ADDSTRING, 0, (LPARAM)packnames[i]);
+        if (!wcscmp(packnames[i], wanted)) selected = i;
+    }
+    SendMessageW(list, CB_SETCURSEL, n ? selected : -1, 0);
+    EnableWindow(GetDlgItem(settings, G_DOWNLOAD), !ngeneric && !downloading);
+}
+
+static void open_settings(void) {
+    if (!settings) return;
+    ShowWindow(settings, SW_SHOW);
+    SetForegroundWindow(settings);
+}
+
+static void on_settings_command(int id, HWND control, int notification) {
+    if (id == G_ENABLED) {
+        enabled = SendMessageW(control, BM_GETCHECK, 0, 0) == BST_CHECKED;
+        reg_set(L"enabled", REG_DWORD, &enabled, sizeof enabled);
+    } else if (id == G_PACK && notification == CBN_SELCHANGE) {
+        int index = (int)SendMessageW(control, CB_GETCURSEL, 0, 0);
+        if (index >= 0 && index < list_packs()) command(ID_PACK + index);
+    } else if (id == G_VOLUME && (notification == TB_THUMBPOSITION || notification == TB_ENDTRACK)) {
+        volume = (DWORD)SendMessageW(control, TBM_GETPOS, 0, 0);
+        reg_set(L"volume", REG_DWORD, &volume, sizeof volume);
+    } else if (id == G_DOWNLOAD || id == G_OPEN_FOLDER || id == G_ABOUT || id == G_QUIT) {
+        command(id == G_DOWNLOAD ? ID_DOWNLOAD : id == G_OPEN_FOLDER ? ID_FOLDER : id == G_ABOUT ? ID_ABOUT : ID_QUIT);
+    }
+    tray(NIM_MODIFY);
+    settings_sync();
+}
+
+static LRESULT CALLBACK on_settings(HWND h, UINT m, WPARAM w, LPARAM l) {
+    if (m == WM_CLOSE) {
+        ShowWindow(h, SW_HIDE);
+        return 0;
+    } else if (m == WM_COMMAND && l) // l is 0 for menu commands; this window has no menu
+        on_settings_command(LOWORD(w), (HWND)l, HIWORD(w));
+    return DefWindowProcW(h, m, w, l);
+}
+
+static HWND add_control(HWND parent, const wchar_t *name, DWORD style, int x, int y, int width, int height, int id,
+                        const wchar_t *text) {
+    HWND control = CreateWindowExW(0, name, text, WS_CHILD | WS_VISIBLE | style, x, y, width, height, parent,
+                                   (HMENU)(INT_PTR)id, GetModuleHandleW(NULL), NULL);
+    SendMessageW(control, WM_SETFONT, (WPARAM)GetStockObject(DEFAULT_GUI_FONT), MAKELPARAM(TRUE, 0));
+    return control;
+}
+
+static void create_settings(HINSTANCE instance) {
+    INITCOMMONCONTROLSEX controls = {.dwSize = sizeof controls, .dwICC = ICC_BAR_CLASSES};
+    InitCommonControlsEx(&controls);
+    WNDCLASSW class = {.lpfnWndProc = on_settings, .hInstance = instance, .hIcon = LoadIconW(instance, MAKEINTRESOURCEW(1)),
+                       .hbrBackground = (HBRUSH)(COLOR_BTNFACE + 1), .lpszClassName = L"ThocKeySettings"};
+    RegisterClassW(&class);
+    settings = CreateWindowExW(0, L"ThocKeySettings", APP, WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU | WS_MINIMIZEBOX,
+                               CW_USEDEFAULT, CW_USEDEFAULT, 356, 318, window, NULL, instance, NULL);
+    if (!settings) return;
+    add_control(settings, L"STATIC", SS_LEFT, 12, 12, 316, 18, G_STATUS, L"");
+    add_control(settings, L"BUTTON", BS_AUTOCHECKBOX | WS_TABSTOP, 12, 40, 316, 22, G_ENABLED, L"Play typing sound");
+    add_control(settings, L"STATIC", SS_LEFT, 12, 72, 316, 18, 0, L"Volume");
+    HWND slider = add_control(settings, TRACKBAR_CLASSW, TBS_HORZ | TBS_AUTOTICKS | WS_TABSTOP, 12, 90, 316, 30, G_VOLUME, L"");
+    SendMessageW(slider, TBM_SETRANGE, TRUE, MAKELONG(0, 100));
+    SendMessageW(slider, TBM_SETTICFREQ, 20, 0);
+    add_control(settings, L"STATIC", SS_LEFT, 12, 132, 100, 18, 0, L"Sound pack");
+    add_control(settings, L"COMBOBOX", CBS_DROPDOWNLIST | WS_TABSTOP | WS_VSCROLL, 116, 128, 212, 200, G_PACK, L"");
+    add_control(settings, L"BUTTON", BS_PUSHBUTTON | WS_TABSTOP, 12, 162, 316, 28, G_DOWNLOAD, L"Download default sounds");
+    add_control(settings, L"BUTTON", BS_PUSHBUTTON | WS_TABSTOP, 12, 198, 316, 28, G_OPEN_FOLDER, L"Open sounds folder");
+    add_control(settings, L"BUTTON", BS_PUSHBUTTON | WS_TABSTOP, 12, 234, 152, 28, G_ABOUT, L"About");
+    add_control(settings, L"BUTTON", BS_PUSHBUTTON | WS_TABSTOP, 176, 234, 152, 28, G_QUIT, L"Quit ThocKey");
+    settings_sync();
+}
+
 // ---- tray -----------------------------------------------------------------------
 
 static void tray(DWORD message) {
@@ -288,6 +383,7 @@ static void show_menu(void) {
     int n = list_packs();
     for (int i = 0; i < n; i++) AppendMenuW(list, MF_STRING, ID_PACK + i, packnames[i]);
     AppendMenuW(menu, MF_POPUP | (n ? 0 : MF_GRAYED), (UINT_PTR)list, L"Sound pack");
+    AppendMenuW(menu, MF_STRING, ID_SETTINGS, L"Settings...");
     if (!ngeneric)
         AppendMenuW(menu, MF_STRING | (downloading ? MF_GRAYED : 0), ID_DOWNLOAD, L"Download default sounds");
     AppendMenuW(menu, MF_STRING, ID_FOLDER, L"Open sounds folder");
@@ -312,6 +408,9 @@ static void command(int id) {
         const wchar_t *name = packnames[id - ID_PACK];
         reg_set(L"pack", REG_SZ, name, (DWORD)((wcslen(name) + 1) * sizeof *name));
         reload();
+    } else if (id == ID_SETTINGS) {
+        open_settings();
+        return;
     } else if (id == ID_DOWNLOAD) {
         start_download();
     } else if (id == ID_FOLDER) {
@@ -334,17 +433,20 @@ static void command(int id) {
 static LRESULT CALLBACK on_message(HWND h, UINT m, WPARAM w, LPARAM l) {
     static UINT taskbar_created;
     if (m == WM_CREATE) taskbar_created = RegisterWindowMessageW(L"TaskbarCreated");
-    else if (m == WM_TRAY && (LOWORD(l) == WM_RBUTTONUP || LOWORD(l) == WM_LBUTTONUP)) show_menu();
+    else if (m == WM_TRAY && LOWORD(l) == WM_RBUTTONUP) show_menu();
+    else if (m == WM_TRAY && LOWORD(l) == WM_LBUTTONUP) open_settings();
     else if (m == WM_COMMAND) command(LOWORD(w));
     else if (m == WM_PACK_DONE) {
         downloading = false;
         bool ok = w && reload();
         tray(NIM_MODIFY);
         if (!ok)
-            MessageBoxW(h, L"Could not download the sounds from github.com. Try again from the tray menu.",
+            MessageBoxW(settings ? settings : h, L"Could not download the sounds from github.com. Try again from the tray menu.",
                         APP, MB_ICONWARNING);
+        settings_sync();
     } else if (m == WM_DESTROY) {
         tray(NIM_DELETE);
+        if (settings) DestroyWindow(settings);
         PostQuitMessage(0);
     } else if (taskbar_created && m == taskbar_created) tray(NIM_ADD); // Explorer restarted
     else return DefWindowProcW(h, m, w, l);
@@ -382,6 +484,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE previous, PWSTR args, int show
     RegisterClassW(&class);
     window = CreateWindowExW(0, APP, APP, WS_OVERLAPPED, 0, 0, 0, 0, NULL, NULL, instance, NULL);
     if (!window) return 1;
+    create_settings(instance);
     bool ready = reload();
     hook = SetWindowsHookExW(WH_KEYBOARD_LL, on_key, instance, 0);
     if (!hook) {
@@ -395,11 +498,16 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE previous, PWSTR args, int show
         start_download();
         tray(NIM_MODIFY);
     }
+    if (settings) {
+        settings_sync();
+        ShowWindow(settings, SW_SHOW);
+    }
     MSG message;
     while (GetMessageW(&message, NULL, 0, 0) > 0) {
         TranslateMessage(&message);
         DispatchMessageW(&message);
     }
+    if (settings) DestroyWindow(settings);
     UnhookWindowsHookEx(hook);
     unload();
     return 0;
