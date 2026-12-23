@@ -1,7 +1,5 @@
 # ThocKey
 
-The app was called Thock up to 0.1.4. Those versions cannot update to 0.1.5 by themselves: install it once from the `.pkg`, then allow `ThocKey` in Accessibility.
-
 Monkeytype-style keyboard sounds for every key you type, in any macOS app.
 
 ThocKey lives in the menu bar and the Dock. A small settings window turns the sound on or off, sets the volume and picks a sound pack.
@@ -50,11 +48,15 @@ xattr -dr com.apple.quarantine /Applications/ThocKey.app
 
 ### Updates
 
-An installed copy checks GitHub at launch and once a day. From 0.1.5 it asks first: press **Update** to download, install and restart. **Check for updates** is in the menu and in Settings. Only releases signed with the developer's key are installed.
+An installed copy checks GitHub at launch and once a day. It asks first: press **Update** to download, install and restart, and Settings opens on the new version. **Check for updates** is in the menu and in Settings. Only releases signed with the developer's key are installed. The Accessibility permission stays across updates.
 
-### No sound after an update
+### Coming from Thock (0.1.4 or older)
 
-Releases up to 0.1.2 are ad-hoc signed, so macOS treats each one as a new program; moving to 0.1.3 changes the signature once more. Remove `ThocKey` from the Accessibility list with the `−` button, then add it again.
+Those versions cannot update themselves to ThocKey. Install the latest `.pkg` once, then allow `ThocKey` in Accessibility.
+
+### No sound
+
+Remove `ThocKey` from the Accessibility list with the `−` button, then add it again.
 
 ## Usage
 

@@ -153,3 +153,10 @@
 
 - **Failure:** release run 51134792635: authorizationdb write refused on the runner (-60005).
 - **Action:** tools/ci-keychain.sh without it; build workflow rehearses signing with a throwaway certificate.
+
+## [11:37] 0.1.6, 0.1.7, old releases removed
+
+- **Action:** 0.1.6 (version bump) tested the Update button; 0.1.7 opens Settings on the first launch of a new version (`lastVersion` pref). Releases v0.1.0–v0.1.6 deleted at Leo's request (tags kept); README updated.
+- **Why:** the old version does the restart, so only the new copy can know it was just updated.
+- **Result:** Accessibility grant survived the 0.1.5 → 0.1.6 update (event tap enabled); Leo confirmed 0.1.7 works.
+- **Dead end:** 0.1.6 was approved and published before the Settings change could go in, so it moved to 0.1.7.
