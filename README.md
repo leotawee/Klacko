@@ -17,7 +17,7 @@ ThocKey lives in the menu bar and the Dock. A small settings window turns the so
 - macOS 13 or later
 - Apple Silicon (arm64)
 
-Versions of macOS older than 27 have not been tested. A Windows x64 version is experimental: it has no release yet and has not been run on Windows.
+Versions of macOS older than 27 have not been tested. A Windows x64 version is experimental and has no release yet.
 
 ### Windows x64 (experimental)
 
@@ -27,7 +27,7 @@ Cross-compile with mingw-w64 (`brew install mingw-w64`):
 make windows    # build/thock.exe
 ```
 
-It runs from the system tray: toggle the sound, set the volume, pick an installed pack. Packs are stored in `%APPDATA%\thock\packs\`.
+It opens a Settings window on start (sound on/off, volume, sound pack, download, sounds folder, about, quit) and keeps an icon in the system tray. Right-click the tray icon for the same menu, left-click it to bring Settings back; closing the window only hides it. Packs are stored in `%APPDATA%\thock\packs\`.
 
 ## Installation
 

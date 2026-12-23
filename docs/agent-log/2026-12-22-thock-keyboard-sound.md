@@ -160,3 +160,11 @@
 - **Why:** the old version does the restart, so only the new copy can know it was just updated.
 - **Result:** Accessibility grant survived the 0.1.5 → 0.1.6 update (event tap enabled); Leo confirmed 0.1.7 works.
 - **Dead end:** 0.1.6 was approved and published before the Settings change could go in, so it moved to 0.1.7.
+
+## [12:18] Windows: Settings window
+
+- **Action:** `windows/thock.c` +113: a Win32 Settings window (sound on/off, volume slider, pack list, download, folder, about, quit), shown on start and on left-click on the tray icon. `Makefile`: link `comctl32` and `gdi32`.
+- **Why:** Leo asked for a GUI on Windows; it had only a tray menu. He confirmed the Windows sound works on a real x64 PC.
+- **Result:** cross-build with zero warnings, `make test` ok, `InitCommonControlsEx` present in the import table. Not run on Windows yet.
+- **Dead ends:** (1) the first edit failed as a whole: a `@@:repn` hunk with no body. (2) My hunk split the `if/else if` chain in `on_message`, which would have made Quit stop working when Settings was open; caught by re-reading. (3) `tray` and `command` were used before their definitions; fixed with forward declarations.
+- **Lesson:** 📌 GENERAL: when a hunk closes a block in the middle of an `else if` chain, re-read the whole function after the edit, not only the changed lines.
