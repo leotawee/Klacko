@@ -234,3 +234,10 @@
 - **Root cause found:** ThocKey on Windows sometimes never finished exiting (about 2 in 20), apparently in XAudio2 teardown [INFERENCE: all threads waiting, traced runs completed]. It now ends with `TerminateProcess` without tearing XAudio2 down. Earlier "`-t` always hangs" was the harness: PowerShell `Start-Process` appends a space, so the app started normally.
 - **Not possible before release:** a successful in-app update (needs a signed release newer than the installed one). Not tested: real x64 PC, audible output, unplugging an audio device.
 - **Lesson:** 📌 GENERAL: when a test says "always fails", check how the harness passes arguments before blaming the program.
+
+## [00:10] 0.1.11 released; in-app update proven on Windows
+
+- **Action:** verified the published assets, then installed a build numbered 0.1.9 in the VM and pressed Yes on the update offer.
+- **Result:** all five assets present; MSI and zip signatures valid, zip and MSI report 0.1.11. The app downloaded the released MSI, verified it, installed it (MsiInstaller status 0) and restarted as 0.1.11; one Apps entry, settings and packs unchanged, "latest version" on the next check.
+- **Still untested:** a real x64 PC, audible output, unplugging an audio device.
+- **Lesson:** 📌 GENERAL: an updater is proven only against a really published, really signed release; the refusal tests before it cannot show the success path.
