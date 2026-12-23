@@ -18,13 +18,13 @@
 #define KEY L"Software\\thock"
 #define SOUNDS_HOST L"raw.githubusercontent.com"
 // Monkeytype's GPL-3.0 repository, pinned to one commit (same as the macOS app).
-#define SOUNDS_PATH L"/monkeytypegame/monkeytype/b03a2876651ae88743037329418e94128a29a317/frontend/static/sounds/click4/"
+#define SOUNDS_PATH L"/monkeytypegame/monkeytype/b03a2876651ae88743037329418e94128a29a317/frontend/static/sounds/"
 #define MAX_SOUNDS 32
 #define VOICES 16
 #define WM_TRAY (WM_APP + 1)
 #define WM_PACK_DONE (WM_APP + 2)
 
-enum { ID_ENABLED = 1, ID_FOLDER, ID_DOWNLOAD, ID_SETTINGS, ID_ABOUT, ID_QUIT, ID_VOLUME = 100, ID_PACK = 300 }; // volume ids run up to ID_VOLUME + 100
+enum { ID_ENABLED = 1, ID_FOLDER, ID_SETTINGS, ID_ABOUT, ID_QUIT, ID_VOLUME = 100, ID_PACK = 300, ID_GET = 400 }; // volume ids run up to ID_VOLUME + 100
 enum { G_STATUS = 1, G_ENABLED, G_VOLUME, G_PACK, G_DOWNLOAD, G_OPEN_FOLDER, G_ABOUT, G_QUIT };
 
 static const struct { DWORD vk; const char *name; bool modifier; } specials[] = {
@@ -35,6 +35,16 @@ static const struct { DWORD vk; const char *name; bool modifier; } specials[] = 
     {VK_RCONTROL, "control", true}, {VK_LMENU, "option", true},   {VK_RMENU, "option", true},
     {VK_LWIN, "command", true},    {VK_RWIN, "command", true},    {VK_CAPITAL, "capslock", true},
 };
+
+// Monkeytype "play sound on click" ids, the same list as the macOS app: click<id>/<n>.wav from 1.
+static const struct { int id; const wchar_t *name; } online[] = {
+    {1, L"click"}, {2, L"beep"}, {3, L"pop"}, {4, L"nk creams"}, {5, L"typewriter"}, {6, L"osu"},
+    {7, L"hitmarker"}, {14, L"fist fight"}, {15, L"rubber keys"}, {16, L"fart"},
+    {17, L"akko lavenders"}, {18, L"cherrymx black abs"}, {19, L"cherrymx black pbt"},
+    {20, L"cherrymx blue abs"}, {21, L"cherrymx blue pbt"}, {22, L"cherrymx brown pbt"},
+    {23, L"kailih box white"}, {24, L"razer green"}, {25, L"tealios v2"}, {26, L"trust gxt"},
+};
+#define DEFAULT_PACK 3 // nk creams
 
 typedef struct { char name[64]; bool special; float *pcm; size_t frames; unsigned rate; } Sound;
 
@@ -177,12 +187,31 @@ static bool reload(void) {
     return true;
 }
 
-// ---- default pack download ------------------------------------------------------
+// ---- pack download ---------------------------------------------------------------
 
-// HTTP status of GET SOUNDS_PATH/<n>.wav with the body in buf; 0 on any transport error.
-static DWORD fetch(HINTERNET connection, int n, BYTE *buf, DWORD cap, DWORD *len) {
+// "click4-nk-creams", the folder name the macOS app uses too.
+static void pack_folder(int i, wchar_t out[64]) {
+    swprintf(out, 64, L"click%d-%ls", online[i].id, online[i].name);
+    for (wchar_t *c = out; *c; c++)
+        if (*c == L' ') *c = L'-';
+}
+
+// What the lists show: "click4-nk-creams" reads as "nk creams"; other folders keep their name.
+static void pack_title(const wchar_t *folder, wchar_t out[64]) {
+    int skip = 0;
+    wcscpy(out, folder);
+    if (wcsncmp(folder, L"click", 5)) return;
+    for (skip = 5; iswdigit(folder[skip]); skip++) {}
+    if (skip == 5 || folder[skip] != L'-') return;
+    wcscpy(out, folder + skip + 1);
+    for (wchar_t *c = out; *c; c++)
+        if (*c == L'-') *c = L' ';
+}
+
+// HTTP status of GET SOUNDS_PATH/click<id>/<n>.wav with the body in buf; 0 on any transport error.
+static DWORD fetch(HINTERNET connection, int id, int n, BYTE *buf, DWORD cap, DWORD *len) {
     wchar_t path[256];
-    swprintf(path, 256, L"%ls%d.wav", SOUNDS_PATH, n);
+    swprintf(path, 256, L"%lsclick%d/%d.wav", SOUNDS_PATH, id, n);
     HINTERNET request = WinHttpOpenRequest(connection, L"GET", path, NULL, WINHTTP_NO_REFERER,
                                            WINHTTP_DEFAULT_ACCEPT_TYPES, WINHTTP_FLAG_SECURE);
     DWORD status = 0, size = sizeof status, got = 0;
@@ -198,23 +227,25 @@ static DWORD fetch(HINTERNET connection, int n, BYTE *buf, DWORD cap, DWORD *len
     return ok && *len < cap ? status : 0;
 }
 
-// All or nothing: files land in a ".part" folder that is renamed once 404 ends the pack.
-static DWORD WINAPI download(void *unused) {
-    (void)unused;
+// All or nothing: files land in a ".part" folder that is renamed once 404 ends the pack. A pack
+// that is already there gets its files replaced. `chosen` indexes online[].
+static DWORD WINAPI download(void *chosen) {
+    int pack = (int)(INT_PTR)chosen;
     enum { CAP = 4 << 20 };
     BYTE *buf = malloc(CAP);
     HINTERNET session = WinHttpOpen(APP, WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY, NULL, NULL, 0);
     if (session) WinHttpSetTimeouts(session, 15000, 15000, 15000, 15000);
     HINTERNET connection = session ? WinHttpConnect(session, SOUNDS_HOST, INTERNET_DEFAULT_HTTPS_PORT, 0) : NULL;
-    wchar_t part[MAX_PATH], done[MAX_PATH], file[MAX_PATH];
-    swprintf(done, MAX_PATH, L"%ls\\click4-nk-creams", packs);
+    wchar_t part[MAX_PATH], done[MAX_PATH], file[MAX_PATH], folder[64];
+    pack_folder(pack, folder);
+    swprintf(done, MAX_PATH, L"%ls\\%ls", packs, folder);
     swprintf(part, MAX_PATH, L"%ls.part", done);
     CreateDirectoryW(part, NULL);
 
     int count = 0;
     DWORD len = 0, status = 0;
     while (buf && connection && count < MAX_SOUNDS) {
-        status = fetch(connection, count + 1, buf, CAP, &len);
+        status = fetch(connection, online[pack].id, count + 1, buf, CAP, &len);
         if (status != 200 || len < 44 || memcmp(buf, "RIFF", 4)) break;
         swprintf(file, MAX_PATH, L"%ls\\%d.wav", part, count + 1);
         FILE *f = _wfopen(file, L"wb");
@@ -223,17 +254,36 @@ static DWORD WINAPI download(void *unused) {
         if (!wrote) { status = 0; break; }
         count++;
     }
-    bool ok = status == 404 && count && MoveFileW(part, done);
+    bool ok = status == 404 && count;
+    if (ok && !MoveFileW(part, done)) {
+        for (int i = 1; ok && i <= count; i++) {
+            wchar_t target[MAX_PATH];
+            swprintf(file, MAX_PATH, L"%ls\\%d.wav", part, i);
+            swprintf(target, MAX_PATH, L"%ls\\%d.wav", done, i);
+            ok = MoveFileExW(file, target, MOVEFILE_REPLACE_EXISTING);
+        }
+        RemoveDirectoryW(part);
+    }
+    if (ok) { // the licence travels with the sounds, as on macOS
+        swprintf(file, MAX_PATH, L"%ls\\SOURCE.txt", done);
+        FILE *f = _wfopen(file, L"wb");
+        if (f) {
+            fprintf(f, "Source: https://%ls%lsclick%d/ - Monkeytype \"%ls\"\n"
+                       "Licence: GPL-3.0 - https://github.com/monkeytypegame/monkeytype\n",
+                    SOUNDS_HOST, SOUNDS_PATH, online[pack].id, online[pack].name);
+            fclose(f);
+        }
+    }
     if (connection) WinHttpCloseHandle(connection);
     if (session) WinHttpCloseHandle(session);
     free(buf);
-    PostMessageW(window, WM_PACK_DONE, ok, 0);
+    PostMessageW(window, WM_PACK_DONE, ok, pack);
     return 0;
 }
 
-static void start_download(void) {
+static void start_download(int pack) {
     if (downloading) return;
-    HANDLE thread = CreateThread(NULL, 0, download, NULL, 0, NULL);
+    HANDLE thread = CreateThread(NULL, 0, download, (void *)(INT_PTR)pack, 0, NULL);
     if (thread) {
         downloading = true;
         CloseHandle(thread);
@@ -319,10 +369,10 @@ static int hit(int x, int y) {
     return -1;
 }
 
-// Rows that do something when clicked; the download row only while there is no pack.
+// Rows that do something when clicked; the download row not while a download runs.
 static bool clickable(int target) {
     return target == R_CLOSE || target == R_ABOUT || target == R_ENABLED || target == R_OPEN_FOLDER ||
-           target == R_QUIT || (target == R_DOWNLOAD && !ngeneric && !downloading);
+           target == R_QUIT || (target == R_DOWNLOAD && !downloading);
 }
 
 static RECT row_rect(int row) {
@@ -330,7 +380,6 @@ static RECT row_rect(int row) {
 }
 
 static const wchar_t *status_text(void) {
-    // "downloading" before "no sound pack": a download only ever runs while there is no pack.
     return !enabled      ? L"off"
            : downloading ? L"downloading sounds..."
            : !ngeneric   ? L"no sound pack"
@@ -355,10 +404,13 @@ static void settings_fill_packs(void) {
     RegGetValueW(HKEY_CURRENT_USER, KEY, L"pack", RRF_RT_REG_SZ, NULL, wanted, &size);
     int n = list_packs(), selected = -1;
     for (int i = 0; i < n; i++) {
-        SendMessageW(list, CB_ADDSTRING, 0, (LPARAM)packnames[i]);
+        wchar_t title[64];
+        pack_title(packnames[i], title);
+        SendMessageW(list, CB_ADDSTRING, 0, (LPARAM)title);
         if (!wcscmp(packnames[i], wanted)) selected = i;
     }
     SendMessageW(list, CB_SETCURSEL, selected, 0);
+    EnableWindow(list, n > 0); // an empty list that opens reads as broken
     InvalidateRect(settings, NULL, FALSE);
 }
 
@@ -428,7 +480,7 @@ static void draw_row(HDC dc, int row) {
         draw_text(dc, r.left, r.top, L"sound pack", DIM);
         break;
     case R_DOWNLOAD:
-        draw_button(dc, row, ngeneric ? L"sounds installed" : L"download a monkeytype pack", !ngeneric && !downloading);
+        draw_button(dc, row, downloading ? L"downloading..." : L"download a monkeytype pack", !downloading);
         break;
     case R_OPEN_FOLDER:
         draw_button(dc, row, L"show sounds folder", true);
@@ -500,6 +552,23 @@ static void on_settings_command(HWND control, int notification) {
     settings_sync();
 }
 
+static HMENU online_menu(void) {
+    HMENU list = CreatePopupMenu();
+    for (int i = 0; i < (int)ARRAYSIZE(online); i++) AppendMenuW(list, MF_STRING, ID_GET + i, online[i].name);
+    return list;
+}
+
+// The download row drops the list under itself, like the pull-down on macOS. A menu rather than a
+// second combo box: there, moving with the arrow keys already chooses, and would start downloads.
+static void show_packs(void) {
+    HMENU list = online_menu();
+    POINT p = {PAD, row_y(R_DOWNLOAD) + ROW_H};
+    ClientToScreen(settings, &p);
+    int id = TrackPopupMenu(list, TPM_RETURNCMD, p.x, p.y, 0, settings, NULL);
+    DestroyMenu(list);
+    if (id) command(id);
+}
+
 static void click(int x, int y) {
     int row = hit(x, y);
     if (!clickable(row)) return;
@@ -514,7 +583,7 @@ static void click(int x, int y) {
         command(ID_ENABLED);
         break;
     case R_DOWNLOAD:
-        if (!ngeneric && !downloading) command(ID_DOWNLOAD);
+        if (!downloading) show_packs();
         break;
     case R_OPEN_FOLDER:
         command(ID_FOLDER);
@@ -641,11 +710,14 @@ static void show_menu(void) {
     }
     AppendMenuW(menu, MF_POPUP, (UINT_PTR)volumes, L"Volume");
     int n = list_packs();
-    for (int i = 0; i < n; i++) AppendMenuW(list, MF_STRING, ID_PACK + i, packnames[i]);
+    for (int i = 0; i < n; i++) {
+        wchar_t title[64];
+        pack_title(packnames[i], title);
+        AppendMenuW(list, MF_STRING, ID_PACK + i, title);
+    }
     AppendMenuW(menu, MF_POPUP | (n ? 0 : MF_GRAYED), (UINT_PTR)list, L"Sound pack");
     AppendMenuW(menu, MF_STRING, ID_SETTINGS, L"Settings...");
-    if (!ngeneric)
-        AppendMenuW(menu, MF_STRING | (downloading ? MF_GRAYED : 0), ID_DOWNLOAD, L"Download default sounds");
+    AppendMenuW(menu, MF_POPUP | (downloading ? MF_GRAYED : 0), (UINT_PTR)online_menu(), L"Download a pack");
     AppendMenuW(menu, MF_STRING, ID_FOLDER, L"Open sounds folder");
     AppendMenuW(menu, MF_SEPARATOR, 0, NULL);
     AppendMenuW(menu, MF_STRING, ID_ABOUT, L"About ThocKey");
@@ -671,8 +743,8 @@ static void command(int id) {
     } else if (id == ID_SETTINGS) {
         open_settings();
         return;
-    } else if (id == ID_DOWNLOAD) {
-        start_download();
+    } else if (id >= ID_GET && id < ID_GET + (int)ARRAYSIZE(online)) {
+        start_download(id - ID_GET);
     } else if (id == ID_FOLDER) {
         ShellExecuteW(NULL, L"open", packs, NULL, NULL, SW_SHOWNORMAL);
     } else if (id == ID_ABOUT) {
@@ -699,10 +771,15 @@ static LRESULT CALLBACK on_message(HWND h, UINT m, WPARAM w, LPARAM l) {
     else if (m == WM_COMMAND) command(LOWORD(w));
     else if (m == WM_PACK_DONE) {
         downloading = false;
+        if (w) { // use what was just asked for
+            wchar_t name[64];
+            pack_folder((int)l, name);
+            reg_set(L"pack", REG_SZ, name, (DWORD)((wcslen(name) + 1) * sizeof *name));
+        }
         bool ok = w && reload();
         tray(NIM_MODIFY);
         if (!ok)
-            MessageBoxW(settings ? settings : h, L"Could not download the sounds from github.com. Try again from the tray menu.",
+            MessageBoxW(settings ? settings : h, L"Could not download the sounds from github.com. Try again.",
                         APP, MB_ICONWARNING);
         settings_sync();
         settings_fill_packs();
@@ -757,7 +834,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE previous, PWSTR args, int show
     if (!ready && !list_packs() &&
         MessageBoxW(window, L"Download the default sound pack (nk creams) from Monkeytype on GitHub?",
                     APP, MB_YESNO | MB_ICONQUESTION) == IDYES) {
-        start_download();
+        start_download(DEFAULT_PACK);
         tray(NIM_MODIFY);
     }
     open_settings();

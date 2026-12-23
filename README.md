@@ -31,7 +31,7 @@ To build it yourself, cross-compile with mingw-w64 and pack the installer with w
 make windows    # build/ThocKey-<version>-windows-x64.msi
 ```
 
-It opens a Settings window on start (sound on/off, volume, sound pack, download, sounds folder, about, quit) and keeps an icon in the system tray. Right-click the tray icon for the same menu, left-click it to bring Settings back; closing the window only hides it. Packs are stored in `%APPDATA%\thock\packs\`.
+It opens a Settings window on start (sound on/off, volume, sound pack, download from the same list of Monkeytype packs as on macOS, sounds folder, about, quit) and keeps an icon in the system tray. Right-click the tray icon for the same menu, left-click it to bring Settings back; closing the window only hides it. Packs are stored in `%APPDATA%\thock\packs\`.
 
 ## Installation
 

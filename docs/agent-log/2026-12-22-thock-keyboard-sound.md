@@ -217,3 +217,11 @@
 - **Not tested:** a real x64 PC, the SmartScreen prompt, audio, and the MSI that CI will build.
 - **Dead ends, all mine:** `msiinfo export` of the Binary and Icon tables dropped folders into the repo; the test script compared a single object's `.Count` (empty in PowerShell 5.1), trusted file timestamps that come from the package, and compared an empty settings snapshot with itself, which could not fail.
 - **Lesson:** 📌 GENERAL: a packaging tool that accepts your source without complaint proves nothing; read the built package back and assert on it.
+
+## [21:00] 0.1.10: Windows can download every Monkeytype pack, like macOS
+
+- **Action:** `windows/thock.c`: the 20-pack list of the macOS app, shown as a menu under "download a monkeytype pack" and as a tray submenu; the chosen pack is selected after download; installed packs show pretty names; an empty pack combo is disabled; `SOURCE.txt` is written. `Makefile` 0.1.10, `README.md`.
+- **Why:** Leo's real PC showed an empty "sound pack" list. [INFERENCE] it had no pack installed: Windows only ever offered the default one. A menu, not a second combo box: a combo chooses on arrow keys and would start downloads.
+- **Checked:** all 148 WAV files of the 20 packs read with `src/wav.h`. In the Windows 11 ARM VM on an empty APPDATA: 12 of 12 checks (empty list disabled, arrows download nothing, two packs download and get selected, re-download repairs a damaged file, no `.part` left). A second agent reviewed the diff: nothing new; older latent items (a pack of 32+ files would be reported as failed, a failed download leaves its `.part`) left alone.
+- **Not verified:** `ThocKey.exe -t` never exits in this VM (run manually twice, killed). The play path is unchanged by this work, but whether it hangs elsewhere is unknown, so sound on Windows is unproven here. Real x64 hardware also untested.
+- **Lesson:** 📌 GENERAL: test the first-run state. Every earlier VM test had a pack already installed, so the empty list was never seen.
