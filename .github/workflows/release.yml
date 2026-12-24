@@ -9,7 +9,32 @@ permissions:
   contents: write
 
 jobs:
+  build-linux:
+    strategy:
+      matrix:
+        include:
+          - { runs-on: ubuntu-22.04, arch: x86_64 }
+          - { runs-on: ubuntu-22.04-arm, arch: aarch64 }
+    runs-on: ${{ matrix.runs-on }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - run: sudo apt-get update && sudo apt-get install -y libasound2-dev
+      - run: make -C linux test
+      - run: make -C linux
+      - name: Pack the release tarball
+        run: |
+          VER=$(awk '/^VERSION :=/{print $3}' Makefile)
+          mkdir "pack/Klacko-$VER-linux-${{ matrix.arch }}"
+          cp linux/build/klacko linux/build/klacko-keys "pack/Klacko-$VER-linux-${{ matrix.arch }}/"
+          tar -czf "Klacko-$VER-linux-${{ matrix.arch }}.tar.gz" -C "pack/Klacko-$VER-linux-${{ matrix.arch }}" klacko klacko-keys
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: Klacko-linux-${{ matrix.arch }}
+          path: Klacko-*-linux-${{ matrix.arch }}.tar.gz
+
   release:
+    needs: build-linux
     runs-on: macos-15
     environment: release
     timeout-minutes: 15
@@ -17,6 +42,12 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Tag matches Makefile
         run: test "$GITHUB_REF_NAME" = "v$(awk '/^VERSION :=/{print $3}' Makefile)"
+      # Linux tarballs are unsigned and built on a clean runner; fetch them before any key exists.
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
+        with:
+          pattern: Klacko-linux-*
+          merge-multiple: false
+          path: dist/linux
       - run: make test
       # Before any signing key is on the runner: installing Homebrew packages runs third-party code.
       - run: brew install mingw-w64 msitools
@@ -34,18 +65,25 @@ jobs:
           sh tools/ci-keychain.sh "$RUNNER_TEMP/sign.p12" "$SIGN_P12_PASSWORD"
       - run: make release
       # Same key as the macOS zip; the Windows app installs nothing without it.
-      - run: swift tools/update-key.swift sign build/ThocKey-*-windows-x64.msi
+      - run: swift tools/update-key.swift sign build/Klacko-*-windows-x64.msi
       - name: Same certificate as earlier releases
         # Another certificate would drop every user's Accessibility permission.
         run: codesign -d -r- build/ThocKey.app 2>&1 | grep -q 800ca0598d6d10b87541287bf0fc16c690eadc17
+      # Sign the Linux tarballs with the same update key; install.sh refuses unverified downloads.
+      - run: |
+          find dist/linux -name 'Klacko-*-linux-*.tar.gz' \
+            -exec swift tools/update-key.swift sign {} \;
       - name: Publish
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create "$GITHUB_REF_NAME" build/ThocKey-*.pkg build/ThocKey-*.zip build/ThocKey-*.zip.sig \
-            build/ThocKey-*-windows-x64.msi build/ThocKey-*-windows-x64.msi.sig \
-            --verify-tag --latest --title "ThocKey ${GITHUB_REF_NAME#v}" --generate-notes \
-            --notes "**macOS** (Apple Silicon, macOS 13 or later): ThocKey-*.pkg. Not notarized: if macOS blocks it, choose Open Anyway in Privacy & Security.<br>**Windows x64**: ThocKey-*-windows-x64.msi. Double-click to install it for your Windows account; it needs no administrator rights and starts ThocKey when done. Not code-signed, so SmartScreen warns: choose More info, then Run anyway.<br>Not affiliated with Monkeytype. Removal requests: contact@meo.in.th"
+          VER="${GITHUB_REF_NAME#v}"
+          gh release create "$GITHUB_REF_NAME" \
+            build/Klacko-*.pkg build/Klacko-*.zip build/Klacko-*.zip.sig \
+            build/Klacko-*-windows-x64.msi build/Klacko-*-windows-x64.msi.sig \
+            dist/linux/*/Klacko-*-linux-*.tar.gz dist/linux/*/Klacko-*-linux-*.tar.gz.sig \
+            --verify-tag --latest --title "Klacko $VER" --generate-notes \
+            --notes "**macOS** (Apple Silicon, macOS 13 or later): Klacko-*.pkg, or one line: \`curl -fsSL https://raw.githubusercontent.com/leotawee/Klacko/main/install.sh | sh\`. Not notarized: if macOS blocks it, choose Open Anyway in Privacy & Security.<br>**Windows x64**: Klacko-*-windows-x64.msi. Double-click to install it for your Windows account; it needs no administrator rights and starts Klacko when done. Not code-signed, so SmartScreen warns: choose More info, then Run anyway.<br>**Linux** (x86_64 or aarch64): the same one-line installer, or download Klacko-*-linux-*.tar.gz here.<br>Not affiliated with Monkeytype. Removal requests: contact@meo.in.th"
       - name: Remove keys
         if: always()
         run: rm -f "$RUNNER_TEMP/sign.p12" "$HOME/.config/thock/update.key"

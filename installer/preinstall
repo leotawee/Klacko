@@ -7,7 +7,7 @@
 VERSION=__VERSION__
 LABEL=io.github.vactuzx-dot.thock
 
-for app in "$HOME/Applications/ThocKey.app" /Applications/ThocKey.app; do
+for app in "$HOME/Applications/Klacko.app" /Applications/Klacko.app "$HOME/Applications/ThocKey.app" /Applications/ThocKey.app; do
 	[ -d "$app" ] || continue
 	installed=$(defaults read "$app/Contents/Info.plist" CFBundleVersion 2>/dev/null)
 	if [ -n "$installed" ] && awk -v a="$installed" -v b="$VERSION" 'BEGIN {
@@ -15,17 +15,18 @@ for app in "$HOME/Applications/ThocKey.app" /Applications/ThocKey.app; do
 		for (i = 1; i <= n; i++) { if (x[i] + 0 > y[i] + 0) exit 0; if (x[i] + 0 < y[i] + 0) exit 1 }
 		exit 1
 	}'; then
-		echo "ThocKey $installed is already installed and this package holds $VERSION; remove $app to downgrade." >&2
+		echo "Klacko $installed is already installed and this package holds $VERSION; remove $app to downgrade." >&2
 		exit 1
 	fi
 done
 
-# Stop whatever runs from the copy being replaced; postinstall starts ThocKey again.
+# Stop whatever runs from the copy being replaced; postinstall starts Klacko again.
 user=$(stat -f%Su /dev/console)
 # The .menubar agent would otherwise relaunch the old copy as soon as pkill ends it.
 for label in "$LABEL" "$LABEL.menubar"; do
 	[ -n "$user" ] && launchctl bootout "gui/$(id -u "$user")/$label" 2>/dev/null
 done
+pkill -x Klacko 2>/dev/null
 pkill -x ThocKey 2>/dev/null
 pkill -x Thock 2>/dev/null
 pkill -x thockd 2>/dev/null

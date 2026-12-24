@@ -3,7 +3,7 @@
 #include <assert.h>
 #include <stdlib.h>
 #include <string.h>
-#include "../windows/update.h"
+#include "../src/update.h"
 
 static size_t slurp(const char *path, uint8_t **data) {
     FILE *f = fopen(path, "rb");

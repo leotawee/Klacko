@@ -1,8 +1,8 @@
-// ThocKey — menu bar app hosting the thock engine in its own process.
+// Klacko — menu bar app hosting the thock engine in its own process.
 //
-// ThocKey drives the engine (thock.c, bridged through thock.h) directly on its
+// Klacko drives the engine (thock.c, bridged through thock.h) directly on its
 // main thread: thock_start / thock_stop / thock_set_volume. One binary, one
-// bundle, one Accessibility entry ("ThocKey"). The only LaunchAgent left is the
+// bundle, one Accessibility entry ("Klacko"). The only LaunchAgent left is the
 // menu bar's own login agent; pre-0.1.1 daemon agents are migrated away on
 // launch (migrateLegacyDaemon).
 //
@@ -18,7 +18,7 @@ import Darwin
 private let kDomain = "io.github.vactuzx-dot.thock"
 private let kDaemonLabel = kDomain
 private let kMenubarLabel = kDomain + ".menubar"
-private let kMenubarExecutable = Bundle.main.bundlePath + "/Contents/MacOS/ThocKey"
+private let kMenubarExecutable = Bundle.main.bundlePath + "/Contents/MacOS/Klacko"
 private let kShowSettings = Notification.Name(kDomain + ".showSettings")
 private let kUID = getuid()
 private let kHome = FileManager.default.homeDirectoryForCurrentUser
@@ -68,7 +68,7 @@ private enum Agents {
         let body: [String: Any] = [
             "Label": kMenubarLabel, "ProgramArguments": [kMenubarExecutable], "RunAtLoad": true,
             "KeepAlive": ["SuccessfulExit": false],
-            "AbandonProcessGroup": true, // lets the helper that reopens ThocKey after an update live on
+            "AbandonProcessGroup": true, // lets the helper that reopens Klacko after an update live on
         ]
         do {
             let data = try PropertyListSerialization.data(fromPropertyList: body, format: .xml, options: 0)
@@ -345,7 +345,7 @@ private final class Panel: NSWindow {
     init() {
         super.init(contentRect: NSRect(x: 0, y: 0, width: 420, height: 460), styleMask: [.borderless],
                    backing: .buffered, defer: false)
-        title = "ThocKey Settings"
+        title = "Klacko Settings"
         isMovableByWindowBackground = true
         backgroundColor = Theme.bg
         isOpaque = true
@@ -410,10 +410,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let appMenu = NSMenu()
         appMenu.addItem(withTitle: "Settings…", action: #selector(openSettings), keyEquivalent: ",")
         appMenu.addItem(.separator())
-        appMenu.addItem(withTitle: "Hide ThocKey", action: #selector(NSApplication.hide(_:)), keyEquivalent: "h")
+        appMenu.addItem(withTitle: "Hide Klacko", action: #selector(NSApplication.hide(_:)), keyEquivalent: "h")
         appMenu.addItem(.separator())
-        appMenu.addItem(withTitle: "Quit ThocKey", action: #selector(quit), keyEquivalent: "q")
-        let appItem = NSMenuItem(title: "ThocKey", action: nil, keyEquivalent: "")
+        appMenu.addItem(withTitle: "Quit Klacko", action: #selector(quit), keyEquivalent: "q")
+        let appItem = NSMenuItem(title: "Klacko", action: nil, keyEquivalent: "")
         appItem.submenu = appMenu
         let mainMenu = NSMenu()
         mainMenu.addItem(appItem)
@@ -446,13 +446,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         menu.addItem(packMenuItem)
         menu.addItem(downloadMenuItem)
         menu.addItem(NSMenuItem(title: "Open sounds folder", action: #selector(openSoundsFolder), keyEquivalent: ""))
-        menu.addItem(NSMenuItem(title: "About ThocKey", action: #selector(showAbout), keyEquivalent: ""))
+        menu.addItem(NSMenuItem(title: "About Klacko", action: #selector(showAbout), keyEquivalent: ""))
         menu.addItem(.separator())
         menu.addItem(privacyItem)
         menu.addItem(packItem)
         menu.addItem(NSMenuItem(title: "Settings…", action: #selector(openSettings), keyEquivalent: ","))
         menu.addItem(updateItem)
-        menu.addItem(NSMenuItem(title: "Quit ThocKey", action: #selector(quit), keyEquivalent: "q"))
+        menu.addItem(NSMenuItem(title: "Quit Klacko", action: #selector(quit), keyEquivalent: "q"))
         statusItem.menu = menu
 
         settings = SettingsWindowController()
@@ -521,8 +521,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private func promptUpdate() {
         guard !updating, let release = pending else { return }
         let alert = NSAlert()
-        alert.messageText = "ThocKey \(release.version) is available"
-        alert.informativeText = "ThocKey downloads it, installs it and restarts."
+        alert.messageText = "Klacko \(release.version) is available"
+        alert.informativeText = "Klacko downloads it, installs it and restarts."
         alert.addButton(withTitle: "Update")
         alert.addButton(withTitle: "Later")
         NSApp.activate(ignoringOtherApps: true)
@@ -565,7 +565,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         report("could not install \(version)")
         let alert = NSAlert()
         alert.messageText = "The update could not be installed"
-        alert.informativeText = "Download ThocKey \(version) from GitHub and install it yourself."
+        alert.informativeText = "Download Klacko \(version) from GitHub and install it yourself."
         alert.addButton(withTitle: "Open downloads")
         alert.addButton(withTitle: "Cancel")
         if alert.runModal() == .alertFirstButtonReturn { NSWorkspace.shared.open(kReleases) }
@@ -585,7 +585,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         guard prefs.bool(forKey: "enabled"), engineState() != .on else { return }
         openSettings() // shows what is missing
         if engineState() == .needsPermission {
-            // The system dialog also adds ThocKey to the Accessibility list, ready to switch on.
+            // The system dialog also adds Klacko to the Accessibility list, ready to switch on.
             let prompt = kAXTrustedCheckOptionPrompt.takeUnretainedValue() as String
             _ = AXIsProcessTrustedWithOptions([prompt: true] as CFDictionary)
         } else if engineState() == .needsPack {
@@ -597,7 +597,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         guard Packs.installed().isEmpty else { return }
         let alert = NSAlert()
         alert.messageText = "Download the default sound pack?"
-        alert.informativeText = "ThocKey plays Monkeytype’s “nk creams” recordings: 6 short WAV files "
+        alert.informativeText = "Klacko plays Monkeytype’s “nk creams” recordings: 6 short WAV files "
             + "downloaded from Monkeytype’s repository on GitHub. Other packs are in Settings."
         alert.addButton(withTitle: "Download")
         alert.addButton(withTitle: "Not now")
@@ -677,7 +677,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     @objc private func showAbout() { settings.showInfo() }
 
-    // Opening ThocKey.app while it is already running shows Settings.
+    // Opening Klacko.app while it is already running shows Settings.
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows: Bool) -> Bool {
         openSettings()
         return true
@@ -735,7 +735,7 @@ private func httpGet(_ url: URL) -> (status: Int, data: Data?) {
 // developer's Mac (tools/update-key.swift): a stolen GitHub account cannot ship code.
 
 private let kUpdateKey = "BbJs7ek4Nj+Blqe5zFx9Vcj1rZfHfs8+F8woDgiCIq8="
-private let kReleases = URL(string: "https://github.com/leotawee/ThocKey/releases/latest")!
+private let kReleases = URL(string: "https://github.com/leotawee/Klacko/releases/latest")!
 
 private enum Updater {
     static func isNewer(_ version: String, than current: String) -> Bool {
@@ -763,7 +763,7 @@ private enum Updater {
 
     // Compares the newest release with `app`.
     static func check(for app: URL) -> Answer {
-        let latest = URL(string: "https://api.github.com/repos/leotawee/ThocKey/releases/latest")!
+        let latest = URL(string: "https://api.github.com/repos/leotawee/Klacko/releases/latest")!
         let (status, data) = httpGet(latest)
         guard status == 200, let data, let current = info(app)?.version,
               let release = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any],
@@ -788,7 +788,7 @@ private enum Updater {
                                                       appropriateFor: app, create: true) else { return false }
         defer { try? FileManager.default.removeItem(at: work) }
         let archive = work.appendingPathComponent("update.zip")
-        let fresh = work.appendingPathComponent("ThocKey.app")
+        let fresh = work.appendingPathComponent("Klacko.app")
         guard (try? zip.write(to: archive)) != nil,
               run("/usr/bin/ditto", ["-x", "-k", archive.path, work.path]),
               let old = info(app), let new = info(fresh), new.id == old.id, isNewer(new.version, than: old.version),
@@ -835,7 +835,7 @@ private enum About {
     static func panel() -> NSWindow {
         let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? ""
         let lines: [(String, NSColor)] = [
-            ("ThocKey \(version)", Theme.fg),
+            ("Klacko \(version)", Theme.fg),
             ("made by leotawee", Theme.fg),
             ("", Theme.dim),
             ("sounds: monkeytype (GPL-3.0)", Theme.dim),
@@ -849,7 +849,7 @@ private enum About {
             ("contact@meo.in.th", Theme.fg),
         ]
         let panel = Panel()
-        panel.title = "About ThocKey"
+        panel.title = "About Klacko"
         panel.level = .floating // stays above Settings
         let close = Theme.button("close", target: panel, action: #selector(NSWindow.close))
         let stack = NSStackView(views: lines.map { Theme.label($0.0, $0.1, size: 12) } + [close])
@@ -884,9 +884,9 @@ final class SettingsWindowController: NSWindowController {
     private let accessRow = NSStackView()
     private var soundRows: [NSView] = []
     private var root: NSStackView?
-    private let loginCheck = Theme.checkbox("start ThocKey at login", target: nil, action: #selector(loginChanged))
+    private let loginCheck = Theme.checkbox("start Klacko at login", target: nil, action: #selector(loginChanged))
     private let privacyButton = Theme.button("open privacy settings", target: nil, action: #selector(openPrivacy))
-    private let revealButton = Theme.button("show ThocKey in finder", target: nil, action: #selector(revealThock))
+    private let revealButton = Theme.button("show Klacko in finder", target: nil, action: #selector(revealThock))
 
     init() {
         super.init(window: Panel())
@@ -917,7 +917,7 @@ final class SettingsWindowController: NSWindowController {
         morePopup.pullsDown = true
         morePopup.action = #selector(downloadChosen)
 
-        let title = Theme.label("ThocKey", size: 20, bold: true)
+        let title = Theme.label("Klacko", size: 20, bold: true)
         let subtitle = Theme.label("typing sound · monkeytype style", Theme.dim, size: 11)
         let titles = NSStackView(views: [title, subtitle])
         titles.orientation = .vertical
@@ -931,7 +931,7 @@ final class SettingsWindowController: NSWindowController {
         statusRow.spacing = 8
         // Shown only while the engine waits for its grant.
         Theme.primary(privacyButton)
-        for view in [Theme.label("1. press the white button", size: 12), Theme.label("2. switch on ThocKey", size: 12),
+        for view in [Theme.label("1. press the white button", size: 12), Theme.label("2. switch on Klacko", size: 12),
                      privacyButton, revealButton] as [NSView] {
             accessRow.addArrangedSubview(view)
         }
@@ -942,7 +942,7 @@ final class SettingsWindowController: NSWindowController {
         let buttons = wide(NSStackView(views: [
             Theme.button("show sounds folder", target: self, action: #selector(showFolder)),
             NSView(),
-            Theme.button("quit ThocKey", target: self, action: #selector(quit)),
+            Theme.button("quit Klacko", target: self, action: #selector(quit)),
         ]))
 
         let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? ""
@@ -973,7 +973,7 @@ final class SettingsWindowController: NSWindowController {
 
         let close = Theme.button("x", target: self, action: #selector(closePanel))
         let info = Theme.button("i", target: self, action: #selector(showInfo))
-        info.setAccessibilityLabel("About ThocKey")
+        info.setAccessibilityLabel("About Klacko")
 
         // The content view keeps its autoresizing mask: it is what follows the window's size.
         let content = NSView()
@@ -1163,7 +1163,7 @@ final class SettingsWindowController: NSWindowController {
     @objc private func openPrivacy() { NSWorkspace.shared.open(kPrivacyPane) }
 
     @objc private func revealThock() {
-        // Only "ThocKey" needs the Accessibility grant now: show the app itself, so the user can
+        // Only "Klacko" needs the Accessibility grant now: show the app itself, so the user can
         // drag it into the Accessibility list (the "+" dialog only browses apps).
         NSWorkspace.shared.activateFileViewerSelecting([Bundle.main.bundleURL])
     }
@@ -1187,7 +1187,7 @@ final class SettingsWindowController: NSWindowController {
     @objc private func quit() { NSApp.terminate(nil) }
 }
 
-// Entry point: no storyboard, no Xcode project. `ThocKey -t [dir]` runs the engine's
+// Entry point: no storyboard, no Xcode project. `Klacko -t [dir]` runs the engine's
 // self-test and exits before any UI is created.
 let arguments = CommandLine.arguments
 if let index = arguments.firstIndex(of: "-t") {

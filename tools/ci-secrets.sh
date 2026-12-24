@@ -3,7 +3,7 @@
 # "release" environment, which only v* tags can use and only after the owner approves.
 # Anyone who controls that GitHub account can then ship updates to every user.
 set -eu
-repo=leotawee/ThocKey
+repo=leotawee/Klacko
 env=repos/$repo/environments/release
 
 # "security export" takes every identity in the keychain, so insist there is only ours.

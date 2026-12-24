@@ -1,11 +1,11 @@
-// ThocKey for Windows x64: a tray icon that plays a sound for every key press.
+// Klacko for Windows x64: a tray icon that plays a sound for every key press.
 // The low-level hook only looks at which key went down; nothing is stored or sent.
 //
 // Packs: %APPDATA%\thock\packs\<name>\*.wav (same naming rules as the macOS app).
 // Settings: HKCU\Software\thock (enabled, volume 0..100, pack).
-// thock.exe -t : load the pack, play every sound, exit 0 when all of them finished.
+// Klacko.exe -t : load the pack, play every sound, exit 0 when all of them finished.
 // Updates: an installed copy looks at the newest GitHub release; a press on "Yes" downloads its
-// MSI, checks the signature (windows/update.h) and hands it to Windows Installer.
+// MSI, checks the signature (src/update.h) and hands it to Windows Installer.
 #define COBJMACROS
 #include <windows.h>
 #include <shellapi.h>
@@ -16,9 +16,9 @@
 #include <mmdeviceapi.h>
 #include <wchar.h>
 #include "../src/wav.h"
-#include "update.h"
+#include "../src/update.h"
 
-#define APP L"ThocKey"
+#define APP L"Klacko"
 #define WIDE(x) L##x
 #define TEXT_OF(x) WIDE(x) // VERSION comes from the Makefile as a narrow string
 #define KEY L"Software\\thock"
@@ -31,7 +31,7 @@
 #define WM_PACK_DONE (WM_APP + 2)
 #define WM_CHECKED (WM_APP + 3)
 #define WM_FETCHED (WM_APP + 4)
-#define REPO L"/leotawee/ThocKey"
+#define REPO L"/leotawee/Klacko"
 #define TIMER_UPDATES 1
 #define TIMER_LOGO 2   // on the Settings window while it is visible
 #define TIMER_SPIN 3   // on the Settings window while a pack downloads
@@ -408,7 +408,7 @@ static DWORD WINAPI get_update(void *unused) {
     BYTE *msi = malloc(MAX_MSI), signature[65];
     DWORD size = 0, signature_size = 0, temp;
     wchar_t path[256], dir[MAX_PATH];
-    swprintf(path, 256, REPO L"/releases/download/v%hs/ThocKey-%hs-windows-x64.msi", newest, newest);
+    swprintf(path, 256, REPO L"/releases/download/v%hs/Klacko-%hs-windows-x64.msi", newest, newest);
     bool ok = msi && connection && fetch(connection, path, msi, MAX_MSI, &size) == 200;
     wcscat(path, L".sig");
     ok = ok && fetch(connection, path, signature, sizeof signature, &signature_size) == 200 &&
@@ -416,7 +416,7 @@ static DWORD WINAPI get_update(void *unused) {
     temp = ok ? GetTempPathW(MAX_PATH, dir) : 0;
     ok = ok && temp && temp < MAX_PATH - 64;
     if (ok) {
-        swprintf(package, MAX_PATH, L"%lsThocKey-%hs-windows-x64.msi", dir, newest);
+        swprintf(package, MAX_PATH, L"%lsKlacko-%hs-windows-x64.msi", dir, newest);
         FILE *f = _wfopen(package, L"wb");
         ok = f && fwrite(msi, 1, size, f) == size;
         if (f && fclose(f)) ok = false;
@@ -444,7 +444,7 @@ static void offer_update(void) {
     static bool asking;
     if (asking || updating || !newest[0]) return;
     wchar_t text[128];
-    swprintf(text, 128, L"ThocKey %hs is available.\n\nDownload it, install it and restart?", newest);
+    swprintf(text, 128, L"Klacko %hs is available.\n\nDownload it, install it and restart?", newest);
     asking = true;
     int answer = MessageBoxW(window, text, APP, MB_YESNO | MB_ICONQUESTION | MB_SETFOREGROUND);
     asking = false;
@@ -471,7 +471,7 @@ static bool installed(void) {
     wchar_t exe[MAX_PATH], local[MAX_PATH], home[MAX_PATH];
     DWORD n = GetModuleFileNameW(NULL, exe, MAX_PATH), m = GetEnvironmentVariableW(L"LOCALAPPDATA", local, MAX_PATH);
     if (!n || n >= MAX_PATH || !m || m >= MAX_PATH - 40) return false;
-    swprintf(home, MAX_PATH, L"%ls\\Programs\\ThocKey\\ThocKey.exe", local);
+    swprintf(home, MAX_PATH, L"%ls\\Programs\\Klacko\\Klacko.exe", local);
     return !_wcsicmp(exe, home);
 }
 
@@ -725,7 +725,7 @@ static void draw_row(HDC dc, int row) {
         break;
     }
     case R_LOGIN:
-        draw_text(dc, r.left, r.top, starts_at_login() ? L"[x] start ThocKey at login" : L"[ ] start ThocKey at login", FG);
+        draw_text(dc, r.left, r.top, starts_at_login() ? L"[x] start Klacko at login" : L"[ ] start Klacko at login", FG);
         break;
     case R_UPDATE: {
         wchar_t title[64];
@@ -735,7 +735,7 @@ static void draw_row(HDC dc, int row) {
         break;
     }
     case R_QUIT:
-        draw_button(dc, row, L"quit ThocKey", true);
+        draw_button(dc, row, L"quit Klacko", true);
         break;
     }
 }
@@ -767,7 +767,7 @@ static void paint(HDC dc, RECT client) {
     SelectObject(dc, mono);
     draw_logo(dc);
     SelectObject(dc, mono_bold);
-    draw_text(dc, PAD + 148, PAD + 22, L"ThocKey", FG);
+    draw_text(dc, PAD + 148, PAD + 22, L"Klacko", FG);
     SelectObject(dc, mono);
     draw_text(dc, PAD + 148, PAD + 48, L"typing sound", DIM);
     draw_text(dc, PAD + 148, PAD + 64, L"monkeytype style", DIM);
@@ -980,10 +980,10 @@ static void create_settings(HINSTANCE instance) {
     bg_brush = CreateSolidBrush(BG);
     WNDCLASSW class = {.style = CS_DBLCLKS, .lpfnWndProc = on_settings, .hInstance = instance,
                        .hIcon = LoadIconW(instance, MAKEINTRESOURCEW(1)), .hbrBackground = bg_brush,
-                       .lpszClassName = L"ThocKeySettings"};
+                       .lpszClassName = L"KlackoSettings"};
     RegisterClassW(&class);
     RECT want = {0, 0, WIN_W, row_y(R_QUIT) + ROW_H + PAD};
-    settings = CreateWindowExW(0, L"ThocKeySettings", APP, WS_POPUP | WS_SYSMENU | WS_MINIMIZEBOX | WS_CLIPCHILDREN, CW_USEDEFAULT,
+    settings = CreateWindowExW(0, L"KlackoSettings", APP, WS_POPUP | WS_SYSMENU | WS_MINIMIZEBOX | WS_CLIPCHILDREN, CW_USEDEFAULT,
                                CW_USEDEFAULT, want.right, want.bottom, window, NULL, instance, NULL);
     if (!settings) return;
     // Right of the "volume" label, like the pack list; the percentage is painted in the last 48 px.
@@ -1002,8 +1002,8 @@ static void tray(DWORD message) {
     NOTIFYICONDATAW icon = {.cbSize = sizeof icon, .hWnd = window, .uID = 1,
                             .uFlags = NIF_MESSAGE | NIF_ICON | NIF_TIP, .uCallbackMessage = WM_TRAY,
                             .hIcon = LoadIconW(GetModuleHandleW(NULL), MAKEINTRESOURCEW(1))};
-    wcscpy(icon.szTip, downloading ? L"ThocKey: downloading sounds" : !enabled ? L"ThocKey: off"
-                       : ngeneric ? L"ThocKey: on" : L"ThocKey: no sound pack");
+    wcscpy(icon.szTip, downloading ? L"Klacko: downloading sounds" : !enabled ? L"Klacko: off"
+                       : ngeneric ? L"Klacko: on" : L"Klacko: no sound pack");
     Shell_NotifyIconW(message, &icon);
 }
 
@@ -1028,7 +1028,7 @@ static void show_menu(void) {
     AppendMenuW(menu, MF_STRING, ID_FOLDER, L"Open sounds folder");
     AppendMenuW(menu, MF_SEPARATOR, 0, NULL);
     AppendMenuW(menu, MF_STRING | (updating ? MF_GRAYED : 0), ID_UPDATE, L"Check for updates");
-    AppendMenuW(menu, MF_STRING, ID_ABOUT, L"About ThocKey");
+    AppendMenuW(menu, MF_STRING, ID_ABOUT, L"About Klacko");
     AppendMenuW(menu, MF_STRING, ID_QUIT, L"Quit");
     POINT p;
     GetCursorPos(&p);
@@ -1076,12 +1076,12 @@ static void command(int id) {
         }
     } else if (id == ID_ABOUT) {
         MessageBoxW(window,
-                    L"ThocKey " TEXT_OF(VERSION) L"\nmade by leotawee\n\n"
+                    L"Klacko " TEXT_OF(VERSION) L"\nmade by leotawee\n\n"
                     L"sounds: Monkeytype (GPL-3.0)\nnk creams recorded by Glarses\n"
                     L"not affiliated with Monkeytype\n\n"
                     L"made for fun, with no harmful intent.\nyour keys are never stored or sent.\n\n"
                     L"want something removed?\ncontact@meo.in.th",
-                    L"About ThocKey", MB_ICONINFORMATION);
+                    L"About Klacko", MB_ICONINFORMATION);
     } else if (id == ID_QUIT) {
         DestroyWindow(window);
         return;
@@ -1175,7 +1175,7 @@ static LRESULT CALLBACK on_message(HWND h, UINT m, WPARAM w, LPARAM l) {
 }
 
 // Ends the process without tearing XAudio2 down: releasing it, or letting it unload while its
-// threads run, now and then never returns (seen in a Windows 11 VM), and a ThocKey stuck there
+// threads run, now and then never returns (seen in a Windows 11 VM), and a Klacko stuck there
 // keeps a new one from starting. Nothing is left to save: settings are written as they change.
 static _Noreturn void leave(int code) {
     TerminateProcess(GetCurrentProcess(), (UINT)code);
@@ -1234,7 +1234,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE previous, PWSTR args, int show
                     APP, MB_YESNO | MB_ICONQUESTION) == IDYES) {
         command(ID_GET + DEFAULT_PACK);
     }
-    // At login ThocKey stays in the tray, unless something needs doing or it is a new version.
+    // At login Klacko stays in the tray, unless something needs doing or it is a new version.
     wchar_t last[32] = L"";
     DWORD last_size = sizeof last;
     RegGetValueW(HKEY_CURRENT_USER, KEY, L"lastVersion", RRF_RT_REG_SZ, NULL, last, &last_size);
@@ -1242,6 +1242,10 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE previous, PWSTR args, int show
     if (fresh) reg_set(L"lastVersion", REG_SZ, TEXT_OF(VERSION), sizeof TEXT_OF(VERSION));
     if (!at_login || !ready || fresh) open_settings();
     if (installed()) {
+        // Up to 0.1.11 the start-up entry was named ThocKey; drop it and write the new name.
+        // The user's choice lives in Software\thock "login", which stays untouched.
+        RegDeleteKeyValueW(HKEY_CURRENT_USER, RUN_KEY, L"ThocKey");
+        RegDeleteKeyValueW(HKEY_CURRENT_USER, APPROVED_KEY, L"ThocKey");
         write_login(reg_dword(L"login", 1) != 0); // on unless switched off, as on macOS
         SetTimer(window, TIMER_UPDATES, 10000, NULL);
     }

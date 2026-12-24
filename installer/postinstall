@@ -1,13 +1,13 @@
 #!/bin/sh
-# Open ThocKey for the person at the screen: it writes its own LaunchAgents and its
+# Open Klacko for the person at the screen: it writes its own LaunchAgents and its
 # Settings window shows what is left to do (sound pack, Accessibility grant).
 app=""
-for candidate in "$3/Applications/ThocKey.app" "$2/Applications/ThocKey.app" /Applications/ThocKey.app "$HOME/Applications/ThocKey.app"; do
+for candidate in "$3/Applications/Klacko.app" "$2/Applications/Klacko.app" /Applications/Klacko.app "$HOME/Applications/Klacko.app"; do
 	[ -d "$candidate" ] && app="$candidate" && break
 done
 [ -n "$app" ] || exit 0
-# Up to 0.1.4 the app was Thock.app: remove that copy so only one is left.
-for old in /Applications/Thock.app "$HOME/Applications/Thock.app"; do
+# Up to 0.1.11 the app was ThocKey.app and to 0.1.4 Thock.app: remove old copies so only one is left.
+for old in /Applications/ThocKey.app "$HOME/Applications/ThocKey.app" /Applications/Thock.app "$HOME/Applications/Thock.app"; do
 	[ "$(defaults read "$old/Contents/Info.plist" CFBundleIdentifier 2>/dev/null)" = io.github.vactuzx-dot.thock ] && rm -rf "$old"
 done
 user=$(stat -f%Su /dev/console)

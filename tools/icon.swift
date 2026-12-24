@@ -1,6 +1,6 @@
 import Cocoa
 
-// Renders the ThocKey app icon: black square, white 1-unit key strokes on a
+// Renders the Klacko app icon: black square, white 1-unit key strokes on a
 // 16x16 unit grid. argv[1] = output iconset directory.
 // Top row: three 4x4 keys at x=1,6,11 y=9 (middle one pressed = solid white).
 // Bottom: 14x4 space-bar outline at x=1 y=3, with a 2x2 solid cursor inside.

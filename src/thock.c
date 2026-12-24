@@ -1,4 +1,4 @@
-// thock — system-wide keyboard sound for macOS. Engine inside the ThocKey app
+// thock — system-wide keyboard sound for macOS. Engine inside the Klacko app
 // process (no daemon): the app calls thock_start/stop on its main thread.
 //
 // Listens to key-down events (listen-only tap: never modifies, logs or stores
@@ -251,7 +251,7 @@ static void housekeeping(CFRunLoopTimerRef timer, void *info) {
     (void)timer; (void)info;
     // A tap the system switched off (Accessibility taken away, or a callback that ran too long
     // and could not be re-enabled) leaves an engine that looks alive but hears nothing. Stop, so
-    // that ThocKey's retry loop reports the permission as missing until the grant comes back.
+    // that Klacko's retry loop reports the permission as missing until the grant comes back.
     if (!CGEventTapIsEnabled(tap)) { thock_stop(); return; }
     if (CFAbsoluteTimeGetCurrent() - last_press > IDLE_STOP && audio_running()) AudioOutputUnitStop(output);
 }
@@ -396,7 +396,7 @@ int thock_selftest(const char *dir_or_NULL) {
     if (!dir) {
         snprintf(packs, sizeof packs, "%s/Library/Application Support/thock/packs", getenv("HOME"));
         if (!default_dir(chosen, sizeof chosen, packs)) {
-            fprintf(stderr, "thock: no sound pack in %s — download one from ThocKey › Settings\n", packs);
+            fprintf(stderr, "thock: no sound pack in %s — download one from Klacko › Settings\n", packs);
             return THOCK_NO_PACK;
         }
         dir = chosen;

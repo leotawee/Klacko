@@ -1,19 +1,19 @@
 LABEL   := io.github.vactuzx-dot.thock
-VERSION := 0.1.11
+VERSION := 0.2.0
 # A stable certificate keeps the Accessibility grant across updates; ad-hoc (-) does not.
 SIGN    := $(shell security find-identity -v -p codesigning | grep -q '"Thock Signing"' && echo "Thock Signing" || echo -)
 # Must match LSMinimumSystemVersion; without it the build requires the build machine's macOS.
 TARGET  := arm64-apple-macos13.0
-APP     := ThocKey.app
+APP     := Klacko.app
 BUNDLE  := $(CURDIR)/build/$(APP)
 MACOS   := $(BUNDLE)/Contents/MacOS
 INSTALL := $(HOME)/Applications/$(APP)
 AGENTS  := $(HOME)/Library/LaunchAgents
 UID     := $(shell id -u)
 # Release artifacts.
-PKG     := build/ThocKey-$(VERSION)-macos-arm64.pkg
-ZIP     := build/ThocKey-$(VERSION)-macos-arm64.zip
-MSI     := build/ThocKey-$(VERSION)-windows-x64.msi
+PKG     := build/Klacko-$(VERSION)-macos-arm64.pkg
+ZIP     := build/Klacko-$(VERSION)-macos-arm64.zip
+MSI     := build/Klacko-$(VERSION)-windows-x64.msi
 SCRIPTS := build/installer/preinstall build/installer/postinstall
 
 .PHONY: all install uninstall clean release test windows
@@ -33,21 +33,21 @@ MINGW := x86_64-w64-mingw32
 ED25519 := third_party/monocypher/monocypher.c third_party/monocypher/monocypher-ed25519.c
 windows: $(MSI)
 
-build/thock.exe: windows/thock.c windows/update.h $(ED25519) windows/thock.rc windows/thock.ico src/wav.h Makefile
+build/Klacko.exe: windows/thock.c src/update.h $(ED25519) windows/thock.rc windows/thock.ico src/wav.h Makefile
 	mkdir -p build
 	cd windows && $(MINGW)-windres thock.rc ../build/thock.res.o
 	$(MINGW)-gcc -O2 -Wall -Wextra -municode -mwindows -static -s -DVERSION='"$(VERSION)"' -o $@ windows/thock.c $(ED25519) build/thock.res.o \
 	  -lxaudio2_8 -lwinhttp -lcomctl32 -luxtheme -lole32 -lshell32 -ladvapi32 -luser32 -lgdi32
 
 # The installer's own code, see windows/installer.c.
-build/thock-ca.dll: windows/installer.c
+build/Klacko-ca.dll: windows/installer.c
 	mkdir -p build
 	$(MINGW)-gcc -O2 -Wall -Wextra -shared -s -o $@ windows/installer.c -lmsi
 
 # The MSI carries the version, so it too depends on the Makefile (same reason as build/Info.plist).
-$(MSI): windows/installer.wxs build/thock.exe build/thock-ca.dll tools/check-msi.sh Makefile
+$(MSI): windows/installer.wxs build/Klacko.exe build/Klacko-ca.dll tools/check-msi.sh Makefile
 	G_DEBUG=fatal-criticals wixl -a x64 -D Version=$(VERSION) -o $@ windows/installer.wxs
-	tools/check-msi.sh $@ $(VERSION) build/thock.exe
+	tools/check-msi.sh $@ $(VERSION) build/Klacko.exe
 
 all: build/.signed
 
@@ -67,15 +67,15 @@ build/ThockApp.o: src/ThockApp.swift src/thock.h
 	swiftc -target $(TARGET) -O -swift-version 5 -import-objc-header src/thock.h \
 	  -framework ApplicationServices -framework AudioToolbox -c -o $@ $<
 
-build/ThocKey: build/ThockApp.o build/thock.o
+build/Klacko: build/ThockApp.o build/thock.o
 	swiftc -target $(TARGET) -framework Cocoa -framework ApplicationServices -framework AudioToolbox \
 	  build/ThockApp.o build/thock.o -o $@
 
 # The whole bundle is assembled here, so nothing from an earlier layout can linger in it.
-build/.signed: build/ThocKey assets/icon.icns build/Info.plist
+build/.signed: build/Klacko assets/icon.icns build/Info.plist
 	rm -rf $(BUNDLE)/Contents
 	mkdir -p $(MACOS) $(BUNDLE)/Contents/Resources
-	cp build/ThocKey $(MACOS)/ThocKey
+	cp build/Klacko $(MACOS)/Klacko
 	cp assets/icon.icns $(BUNDLE)/Contents/Resources/
 	cp build/Info.plist $(BUNDLE)/Contents/
 	codesign --force --sign "$(SIGN)" $(BUNDLE)
@@ -92,12 +92,14 @@ $(SCRIPTS): build/installer/%: installer/% Makefile
 	sed 's/__VERSION__/$(VERSION)/' $< > $@
 	chmod +x $@
 
-# Dev install: copy the bundle and open it. ThocKey writes its own menubar LaunchAgent
+# Dev install: copy the bundle and open it. Klacko writes its own menubar LaunchAgent
 # and only starts the engine when sound is enabled, so "sound off" survives a reinstall.
 install: all
 	launchctl bootout gui/$(UID)/$(LABEL).menubar 2>/dev/null || true
-	pkill -x ThocKey || true  # an instance opened from Finder is not launchd's
-	pkill -x Thock || true    # the name up to 0.1.4
+	pkill -x Klacko || true  # an instance opened from Finder is not launchd's
+	pkill -x ThocKey || true # the name up to 0.1.11
+	pkill -x Thock || true   # the name up to 0.1.4
+	rm -rf $(HOME)/Applications/ThocKey.app
 	rm -rf $(HOME)/Applications/Thock.app
 	rm -rf $(INSTALL)
 	cp -R $(BUNDLE) $(INSTALL)
@@ -106,10 +108,11 @@ install: all
 uninstall:
 	launchctl bootout gui/$(UID)/$(LABEL) 2>/dev/null || true       # legacy daemon agent
 	launchctl bootout gui/$(UID)/$(LABEL).menubar 2>/dev/null || true
-	pkill -x ThocKey || true
+	pkill -x Klacko || true
+	pkill -x ThocKey || true                                        # the name up to 0.1.11
 	pkill -x thockd || true                                         # legacy daemon binary
 	rm -f $(AGENTS)/$(LABEL).plist $(AGENTS)/$(LABEL).menubar.plist
-	rm -rf $(INSTALL) $(HOME)/Applications/ThockDaemon.app          # legacy daemon bundle
+	rm -rf $(INSTALL) $(HOME)/Applications/ThocKey.app $(HOME)/Applications/ThockDaemon.app # legacy copies/bundle
 
 # Release artifacts, Apple Silicon only. The pkg just copies the app and opens it
 # (installer/postinstall); the zip is the drag-and-drop equivalent.

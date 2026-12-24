@@ -241,3 +241,13 @@
 - **Result:** all five assets present; MSI and zip signatures valid, zip and MSI report 0.1.11. The app downloaded the released MSI, verified it, installed it (MsiInstaller status 0) and restarted as 0.1.11; one Apps entry, settings and packs unchanged, "latest version" on the next check.
 - **Still untested:** a real x64 PC, audible output, unplugging an audio device.
 - **Lesson:** 📌 GENERAL: an updater is proven only against a really published, really signed release; the refusal tests before it cannot show the success path.
+
+## [2026-12-24] 0.2.0: renamed to Klacko, Linux port, command-line install
+
+- **Action:** macOS and Windows renamed to Klacko (bundle id, data folders, registry key, UpgradeCode and certificate kept; old ThocKey copies are replaced). New `linux/` (`klacko` plus the privileged `klacko-keys`), `install.sh` (curl | sh for macOS and Linux), Linux CI jobs, README. Code written by GLM subagents; design and review by the main agent.
+- **Why:** Leo wants Linux and command-line install. "thock" clashes with a popular Mac app and "ThocKey" with another one; Leo chose Klacko, a command-line Linux version, per-program input permission, curl and source install.
+- **Decision (mini-ADR):** the approved setgid design would have let `~/.asoundrc` load code into a process holding group `input`. Split instead: `klacko-keys` (libc only) emits a sound class per press, never the key; the audio program is unprivileged. Rejected: joining the `input` group (any program of the user could log keys).
+- **Found in review and fixed:** int16 mixer overflow, 100% CPU when the helper died, stale pid in the lock file (`stop` could signal the wrong process), uninitialised path in `update`, hotplug before udev sets permissions, mouse buttons clicking, `download nk-creams` not matching.
+- **Verified:** `make test`, `make`, `make windows`, Mac self-test and UI smoke test; Windows VM upgrade from the released ThocKey 0.1.11 (6/6); Linux builds on Debian amd64/arm64 and Arch, uinput and ALSA null-device proofs; `install.sh` with the real build in debian:12, install and uninstall.
+- **Not verified:** real Linux desktop with real audio and keyboard, Fedora, `update` and the one-line installer against a real release (needs the GitHub repo renamed to Klacko first).
+- **Lesson:** 📌 GENERAL: a privileged process must not load user-controlled configuration or plugins; shrink what it can say, not just who runs it.
