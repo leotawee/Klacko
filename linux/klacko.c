@@ -112,6 +112,14 @@ static void mkdir_parents(const char *file) {
         }
 }
 
+// mkdir -p for a directory path (mkdir_parents stops before the last component).
+static void mkdir_dir(const char *dir) {
+    char tmp[PATH_MAX];
+    snprintf(tmp, sizeof tmp, "%s", dir);
+    mkdir_parents(tmp);
+    mkdir(tmp, 0755); // EEXIST is fine
+}
+
 // Recursive remove, used for abandoned ".part" folders and the update scratch directory.
 static void rmtree(const char *dir) {
     DIR *d = opendir(dir);
@@ -664,7 +672,7 @@ static int cmd_start(void) {
     }
     self[len] = 0;
     state_dir(dir, sizeof dir);
-    mkdir_parents(dir);
+    mkdir_dir(dir);
     path(log, sizeof log, "%s/klacko.log", dir);
     pid_t pid = fork();
     if (pid < 0) return 1;
@@ -877,7 +885,7 @@ static int cmd_folder(void) {
 static int cmd_download(const char *want) {
     char packs[PATH_MAX];
     packs_dir(packs, sizeof packs);
-    mkdir_parents(packs);
+    mkdir_dir(packs);
 
     if (!want) { // list what is available
         puts("klacko: Monkeytype sound packs — `klacko download <name>` installs one:");
@@ -1082,7 +1090,7 @@ static int cmd_update(void) {
     }
     char dir[PATH_MAX], tar[PATH_MAX], sig[PATH_MAX], url[512];
     state_dir(dir, sizeof dir);
-    mkdir_parents(dir);
+    mkdir_dir(dir);
     path(tar, sizeof tar, "%s/update.tar.gz", dir);
     path(sig, sizeof sig, "%s/update.tar.gz.sig", dir);
     snprintf(url, sizeof url, "%s/releases/download/v%s/Klacko-%s-linux-%s.tar.gz",

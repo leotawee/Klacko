@@ -257,3 +257,9 @@
 - **Action:** renamed the GitHub repo (Leo's "เปลี่ยน"); he pushed main and tag v0.2.0. Fixed `.github/workflows`: `build.yml` still signed `build/ThocKey.app`, `release.yml` used `mkdir` without `-p`.
 - **Result:** no release was published by the failed run. Both Linux architectures built in CI. The other run steps were replayed locally on copies; the keychain import and the GitHub actions themselves were not.
 - **Lesson:** 📌 GENERAL: parsing a workflow proves nothing; run its `run:` blocks before the first tag, and grep them after any rename.
+
+## [2026-12-24] 0.2.0 released and tested for real; 0.2.1 fixes the Linux state folder
+
+- **Result (0.2.0):** nine assets, four signatures valid. `curl | sh` passed on Debian 12 (arm64, amd64) and Fedora 41. Windows 0.1.9-numbered build updated to the released 0.2.0 (Leo pressed Yes himself). 
+- **Defect:** `~/.local/state/klacko` was never created (`mkdir_parents` given a folder), so `klacko update` failed on a fresh install and `klacko start` lost its log. Added `mkdir_dir` for the three folder callers; proven against the real 0.2.0 release from a 0.1.0 build.
+- **Lesson:** 📌 GENERAL: an update command is only tested from a clean home folder; a developer's machine already has the folders it forgets to create.
