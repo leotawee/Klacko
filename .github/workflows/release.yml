@@ -19,15 +19,16 @@ jobs:
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - run: sudo apt-get update && sudo apt-get install -y libasound2-dev
+      - run: sudo apt-get update && sudo apt-get install -y libasound2-dev libgtk-3-dev
       - run: make -C linux test
       - run: make -C linux
       - name: Pack the release tarball
         run: |
           VER=$(awk '/^VERSION :=/{print $3}' Makefile)
           mkdir -p "pack/Klacko-$VER-linux-${{ matrix.arch }}"
-          cp linux/build/klacko linux/build/klacko-keys "pack/Klacko-$VER-linux-${{ matrix.arch }}/"
-          tar -czf "Klacko-$VER-linux-${{ matrix.arch }}.tar.gz" -C "pack/Klacko-$VER-linux-${{ matrix.arch }}" klacko klacko-keys
+          cp linux/build/klacko linux/build/klacko-keys linux/build/klacko-gui "pack/Klacko-$VER-linux-${{ matrix.arch }}/"
+          cp assets/icon.iconset/icon_256x256.png "pack/Klacko-$VER-linux-${{ matrix.arch }}/klacko.png"
+          tar -czf "Klacko-$VER-linux-${{ matrix.arch }}.tar.gz" -C "pack/Klacko-$VER-linux-${{ matrix.arch }}" klacko klacko-keys klacko-gui klacko.png
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: Klacko-linux-${{ matrix.arch }}

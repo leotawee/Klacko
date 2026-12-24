@@ -16,13 +16,15 @@ The installer verifies every download against the release signing key before ins
 
 ### Linux details
 
-The installer puts `klacko` in `~/.local/bin` and a small helper, `klacko-keys`, in `/usr/local/libexec` (it needs sudo once: the helper is setgid `input` so it can read the keyboard without running as root). It enables start-at-login, warns you if `~/.local/bin` is not on your `PATH`, and installs the missing ALSA runtime for you (`libasound2` on Debian/Ubuntu, `libasound2t64` on Ubuntu 24.04+ and Debian trixie, `alsa-lib` on Fedora and Arch) — all checks run before anything is installed.
+Klacko installs a GTK3 window app, `klacko-gui`, into `~/.local/bin` plus a menu entry: after installing, open **Klacko** from your applications menu (the installer launches it right away when you run it from a desktop session). It also installs the command-line engine and a small helper, `klacko-keys`, in `/usr/local/libexec` (it needs sudo once: the helper is setgid `input` so it can read the keyboard without running as root). The installer enables start-at-login, installs the missing ALSA and GTK3 runtimes for you (`libasound2`/`libgtk-3-0` on Debian/Ubuntu, `libasound2t64`/`libgtk-3-0t64` on Ubuntu 24.04+ and Debian trixie, `alsa-lib`/`gtk3` on Fedora and Arch), warns you if `~/.local/bin` is not on your `PATH`, and runs every check before anything is installed.
+
+The commands, for terminals and autostart:
 
 ```sh
 klacko start             # listen in the background
 klacko download          # list the Monkeytype packs; klacko download <name> installs one
 klacko packs             # list installed packs; klacko pack <name> selects one
-sh install.sh uninstall  # remove both
+sh install.sh uninstall  # remove everything, including the menu entry
 ```
 
 ## Features

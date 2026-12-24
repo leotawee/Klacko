@@ -728,13 +728,36 @@ static int cmd_stop(void) {
     return 0;
 }
 
-static int cmd_status(void) {
+// A count of the packs the GUI could offer (usable, not scratch folders).
+static bool is_scratch(const char *name);
+static bool pack_usable(const char *packs, const char *name);
+static int usable_pack_count(const char *packs) {
+    DIR *d = opendir(packs);
+    if (!d) return 0;
+    struct dirent *e;
+    int n = 0;
+    while ((e = readdir(d)))
+        if (e->d_name[0] != '.' && !is_scratch(e->d_name) && pack_usable(packs, e->d_name)) n++;
+    closedir(d);
+    return n;
+}
+
+static int cmd_status(int argc, char **argv) {
     load_settings();
     char *s = read_setting("enabled");
     bool enabled = !s || strcmp(s, "0");
     free(s);
     char packs[PATH_MAX];
     packs_dir(packs, sizeof packs);
+    if (argc > 2 && !strcmp(argv[2], "-m")) { // machine-readable, for the GUI
+        char autostart[PATH_MAX];
+        snprintf(autostart, sizeof autostart, "%s/.config/autostart/klacko.desktop", home());
+        struct stat st;
+        printf("enabled=%d\nrunning=%d\nvolume=%d\npack=%s\npacks=%d\nlogin=%d\n",
+               enabled, engine_running(), (int)volume, pack, usable_pack_count(packs),
+               stat(autostart, &st) == 0);
+        return 0;
+    }
     printf("klacko: %s, sound %s, volume %d, pack %s (%s)\n",
            engine_running() ? "running" : "not running", enabled ? "on" : "off", (int)volume,
            pack[0] ? pack : "(none)", is_dir(packs) ? "packs folder present" : "packs folder missing");
@@ -886,6 +909,18 @@ static int cmd_download(const char *want) {
     char packs[PATH_MAX];
     packs_dir(packs, sizeof packs);
     mkdir_dir(packs);
+
+    if (want && !strcmp(want, "--list")) { // machine-readable for the GUI: folder<TAB>title
+        for (int i = 0; i < ONLINE_COUNT; i++) {
+            char folder[64], title[64];
+            snprintf(folder, sizeof folder, "click%d-%s", online[i].id, online[i].name);
+            for (char *c = folder; *c; c++)
+                if (*c == ' ') *c = '-';
+            pack_title(folder, title, sizeof title);
+            printf("%s\t%s\n", folder, title);
+        }
+        return 0;
+    }
 
     if (!want) { // list what is available
         puts("klacko: Monkeytype sound packs — `klacko download <name>` installs one:");
@@ -1055,12 +1090,20 @@ static int cmd_selftest(void) {
 
 // ---- update ----------------------------------------------------------------------
 
-static int cmd_update(void) {
+static int usage(void);
+
+static int cmd_update(int argc, char **argv) {
+    bool check_only = false, yes = false;
+    for (int i = 2; i < argc; i++) {
+        if (!strcmp(argv[i], "--check")) check_only = true;
+        else if (!strcmp(argv[i], "--yes")) yes = true;
+        else return usage();
+    }
     // releases/latest redirects to .../releases/tag/v<version>: follow it and read the URL.
     char target[1024] = "";
-    char *argv[] = {"curl", "-fsSL", "--max-time", "30", "-o", "/dev/null",
-                    "-w", "%{url_effective}", REPO "/releases/latest", NULL};
-    if (run_out(argv, target, sizeof target) || !strstr(target, "/releases/tag/")) {
+    char *latest[] = {"curl", "-fsSL", "--max-time", "30", "-o", "/dev/null",
+                      "-w", "%{url_effective}", REPO "/releases/latest", NULL};
+    if (run_out(latest, target, sizeof target) || !strstr(target, "/releases/tag/")) {
         fprintf(stderr, "klacko: cannot reach %s/releases/latest\n", REPO);
         return 1;
     }
@@ -1071,12 +1114,18 @@ static int cmd_update(void) {
         printf("klacko: %s is up to date (latest release: %s)\n", VERSION, candidate);
         return 0;
     }
-    printf("klacko: update to %s? [y/N] ", candidate);
-    fflush(stdout);
-    char answer[16] = "";
-    if (!fgets(answer, sizeof answer, stdin) || (answer[0] != 'y' && answer[0] != 'Y')) {
-        puts("klacko: update cancelled");
+    if (check_only) { // the GUI asks "is there something newer" without applying it
+        printf("newest=%s\n", version_newer(candidate, VERSION) ? candidate : "");
         return 0;
+    }
+    if (!yes) {
+        printf("klacko: update to %s? [y/N] ", candidate);
+        fflush(stdout);
+        char answer[16] = "";
+        if (!fgets(answer, sizeof answer, stdin) || (answer[0] != 'y' && answer[0] != 'Y')) {
+            puts("klacko: update cancelled");
+            return 0;
+        }
     }
 
     struct utsname sys;
@@ -1180,15 +1229,36 @@ static int cmd_update(void) {
     }
     free(nbin), free(tdata);
 
-    // The helper needs root to install: hand it to sudo with an argv, never a shell.
+    // A GUI install updates itself too, when the tarball carries it (CLI installs stay CLI).
+    char newgui[PATH_MAX], mygui[PATH_MAX];
+    path(newgui, sizeof newgui, "%s/klacko-gui", scratch);
+    char *slash2 = strrchr(self, '/');
+    snprintf(mygui, sizeof mygui, "%.*s/klacko-gui", (int)(slash2 - self), self);
+    size_t glen = 0, mylen = 0;
+    uint8_t *gdata = slurp(newgui, &glen), *mydata = slurp(mygui, &mylen);
+    if (gdata && mydata) { // only when a gui is already installed here
+        char staging2[PATH_MAX];
+        snprintf(staging2, sizeof staging2, "%.*s/.klacko-gui.new.%ld", (int)(slash2 - self), self, (long)getpid());
+        if (write_file(staging2, gdata, glen, 0755) && rename(staging2, mygui))
+            printf("klacko: the GUI was updated too\n");
+    }
+    free(gdata), free(mydata);
+
+    // The helper needs root to install. A terminal gets sudo; without one (the GUI, an
+    // autostart) pkexec asks for the password and reports cancel or failure.
     char newkeys[PATH_MAX];
     path(newkeys, sizeof newkeys, "%s/klacko-keys", scratch);
     size_t nlen2, hlen;
     uint8_t *nkeys = slurp(newkeys, &nlen2), *hkeys = slurp(HELPER, &hlen);
     if (nkeys && (!hkeys || nlen2 != hlen || memcmp(nkeys, hkeys, nlen2))) {
-        printf("klacko: the keyboard helper changed — installing it needs your password:\n");
-        char *inst[] = {"sudo", "install", "-o", "root", "-g", "input", "-m", "2755", newkeys, HELPER, NULL};
-        if (run_fg(inst) != 0) fprintf(stderr, "klacko: install the helper by hand: sudo install -o root -g input -m 2755 %s %s\n", newkeys, HELPER);
+        bool tty = isatty(0);
+        char *inst[] = {tty ? "sudo" : "pkexec", "install", "-o", "root", "-g", "input",
+                        "-m", "2755", newkeys, HELPER, NULL};
+        printf("klacko: the keyboard helper changed — installing it needs your %s:\n", tty ? "password" : "approval");
+        int rc = run_fg(inst);
+        if (rc == 127) fprintf(stderr, "klacko: neither sudo nor pkexec is available — install the helper by hand:\n"
+                                       "  sudo install -o root -g input -m 2755 %s %s\n", newkeys, HELPER);
+        else if (rc != 0) fprintf(stderr, "klacko: the helper install was cancelled or failed (%d) — the new helper is at %s\n", rc, newkeys);
     } else if (!nkeys) {
         fprintf(stderr, "klacko: note — the archive has no klacko-keys, the helper was left unchanged\n");
     }
@@ -1231,7 +1301,7 @@ int main(int argc, char **argv) {
     if (!strcmp(cmd, "stop")) return cmd_stop();
     if (!strcmp(cmd, "on")) return cmd_on(true);
     if (!strcmp(cmd, "off")) return cmd_on(false);
-    if (!strcmp(cmd, "status")) return cmd_status();
+    if (!strcmp(cmd, "status")) return cmd_status(argc, argv);
     if (!strcmp(cmd, "volume")) return cmd_volume(argc, argv);
     if (!strcmp(cmd, "packs")) return cmd_packs();
     if (!strcmp(cmd, "pack")) {
@@ -1253,7 +1323,7 @@ int main(int argc, char **argv) {
         if (argc != 3 || (strcmp(argv[2], "on") && strcmp(argv[2], "off"))) return usage();
         return cmd_login(!strcmp(argv[2], "on"));
     }
-    if (!strcmp(cmd, "update")) return cmd_update();
+    if (!strcmp(cmd, "update")) return cmd_update(argc, argv);
     if (!strcmp(cmd, "-t")) return cmd_selftest();
     if (!strcmp(cmd, "about"))
         printf("Klacko %s — keyboard sounds for Linux\nmade by leotawee — %s\n", VERSION, REPO);

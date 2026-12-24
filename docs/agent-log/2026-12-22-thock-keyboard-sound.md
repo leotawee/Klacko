@@ -270,3 +270,11 @@
 - **Fix:** `install.sh` looks in `/sbin` and the library folders, and installs the ALSA runtime (and openssl) with apt, dnf, pacman or zypper.
 - **Verified:** debian:12, ubuntu:24.04, debian:trixie, fedora, archlinux containers by a GLM subagent; debian:12 against the real 0.2.1 release by me.
 - **Lesson:** 📌 GENERAL: test installers with a normal user's PATH; `docker exec` shells often have `/sbin` and hide the bug.
+
+## [2026-12-25] 0.3.0: a window app for Linux, cloned from the macOS one
+
+- **Action:** `linux/gui.c` (`klacko-gui`, GTK3, drawn with cairo) with an app-menu entry and icon; it runs the `klacko` command for every action. CLI gained what the window needs; `update` uses pkexec without a terminal. `install.sh` and CI ship the window. Code by GLM subagents.
+- **Why:** Leo wants an app, no typing, looking like the Mac window. No tray icon: GNOME hides it by default.
+- **Verified:** screenshot compared with the macOS window; clicks driven under Xvfb; builds on ubuntu:22.04, debian:12 and trixie; installer with the real binaries on debian:12 and ubuntu:24.04; `make test`, Mac and Windows builds.
+- **Not verified:** a real Linux desktop (Wayland, window dragging, fonts), sound started from the window with a real keyboard and speakers, the pkexec dialog during an update.
+- **Dead end:** a `docker exec` running an X query without a deadline wedged the Docker daemon for hours; OrbStack had to be restarted. Every GUI command in a container now gets `timeout`.

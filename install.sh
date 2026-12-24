@@ -55,6 +55,12 @@ uninstall() {
             "$HOME/.local/bin/klacko" stop >/dev/null 2>&1 || true
         fi
         rm -f "$HOME/.local/bin/klacko" && say "removed ~/.local/bin/klacko"
+        gui="$HOME/.local/bin/klacko-gui"
+        desktop="$HOME/.local/share/applications/klacko.desktop"
+        icon="$HOME/.local/share/icons/hicolor/256x256/apps/klacko.png"
+        for f in "$gui" "$desktop" "$icon"; do
+            [ -f "$f" ] && rm -f "$f" && say "removed $f"
+        done
         if [ -f /usr/local/libexec/klacko-keys ]; then
             sudo rm -f /usr/local/libexec/klacko-keys
             say "removed /usr/local/libexec/klacko-keys"
@@ -142,6 +148,50 @@ install_openssl() { # the verifier itself may be absent on minimal installs; std
     fi
 }
 
+gtk3_present() {
+    for ldconfig in "$(command -v ldconfig 2>/dev/null)" /sbin/ldconfig /usr/sbin/ldconfig; do
+        [ -x "$ldconfig" ] || continue
+        "$ldconfig" -p 2>/dev/null | grep -q 'libgtk-3\.so' && return 0
+    done
+    for f in /usr/lib/*/libgtk-3.so.0* /usr/lib64/libgtk-3.so.0* /lib/*/libgtk-3.so.0* \
+        /lib64/libgtk-3.so.0* /lib/libgtk-3.so.0*; do
+        [ -e "$f" ] && return 0
+    done
+    return 1
+}
+
+install_gtk3() { # the GUI needs the GTK3 runtime; stdin untouched (curl | sh)
+    say "GTK3 is missing; installing it (sudo may ask for your password)"
+    if command -v apt-get >/dev/null; then
+        pkg=libgtk-3-0
+        apt-get install -s "$pkg" >/dev/null 2>&1 || pkg=libgtk-3-0t64
+        sudo apt-get update </dev/null >/dev/null 2>&1 || true
+        sudo apt-get install -y "$pkg" </dev/null
+    elif command -v dnf >/dev/null; then
+        sudo dnf install -y gtk3 </dev/null
+    elif command -v pacman >/dev/null; then
+        sudo pacman -S --needed --noconfirm gtk3 </dev/null
+    elif command -v zypper >/dev/null; then
+        sudo zypper --non-interactive install gtk3 </dev/null
+    else
+        return 1
+    fi
+}
+
+install_polkit() { # pkexec for the GUI's sudo prompt; stdin untouched (curl | sh)
+    if command -v apt-get >/dev/null; then
+        sudo apt-get install -y policykit-1 </dev/null
+    elif command -v dnf >/dev/null; then
+        sudo dnf install -y polkit </dev/null
+    elif command -v pacman >/dev/null; then
+        sudo pacman -S --needed --noconfirm polkit </dev/null
+    elif command -v zypper >/dev/null; then
+        sudo zypper --non-interactive install polkit </dev/null
+    else
+        return 1
+    fi
+}
+
 install_linux() {
     case "$(uname -m)" in
     x86_64) arch=x86_64 ;;
@@ -167,6 +217,33 @@ install_linux() {
     mkdir -p "$HOME/.local/bin"
     install -m 755 "$tmp/klacko" "$HOME/.local/bin/klacko"
     say "installed ~/.local/bin/klacko"
+    # klacko-gui and the icon appeared in 0.3.0; older pinned installs simply stay CLI-only.
+    if [ -f "$tmp/klacko-gui" ]; then
+        if ! gtk3_present && ! install_gtk3; then
+            die "could not install GTK3 automatically; install it and re-run: apt install libgtk-3-0 (or libgtk-3-0t64) / dnf install gtk3 / pacman -S gtk3 / zypper install gtk3"
+        fi
+        # polkit/pkexec is only needed for the GUI's sudo prompt; nice to have, not worth failing over.
+        command -v pkexec >/dev/null || install_polkit || true
+        install -m 755 "$tmp/klacko-gui" "$HOME/.local/bin/klacko-gui"
+        say "installed ~/.local/bin/klacko-gui"
+        icons="$HOME/.local/share/icons/hicolor/256x256/apps"
+        apps="$HOME/.local/share/applications"
+        mkdir -p "$icons" "$apps"
+        if [ -f "$tmp/klacko.png" ]; then
+            install -m 644 "$tmp/klacko.png" "$icons/klacko.png"
+        fi
+        exec_path="$HOME/.local/bin/klacko-gui"
+        cat > "$apps/klacko.desktop" <<DESKTOP
+[Desktop Entry]
+Type=Application
+Name=Klacko
+Exec=$exec_path
+Icon=klacko
+Categories=Utility;
+StartupWMClass=klacko-gui
+DESKTOP
+        say "installed the applications-menu entry"
+    fi
     sudo install -d -o root -g root -m 755 /usr/local/libexec
     # Minimal systems and containers may lack the input group a desktop distro always has.
     getent group input >/dev/null || sudo groupadd -r input
@@ -180,6 +257,13 @@ install_linux() {
     esac
     say "Start it in the background: klacko start"
     say "Download a sound pack:    klacko download nk-creams"
+    if [ -x "$HOME/.local/bin/klacko-gui" ]; then
+        say "Open Klacko from your applications menu."
+        if [ -n "${DISPLAY:-}${WAYLAND_DISPLAY:-}" ]; then
+            nohup "$HOME/.local/bin/klacko-gui" >/dev/null 2>&1 &
+            say "Started the Klacko window."
+        fi
+    fi
 }
 
 
