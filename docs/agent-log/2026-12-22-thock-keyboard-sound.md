@@ -278,3 +278,9 @@
 - **Verified:** screenshot compared with the macOS window; clicks driven under Xvfb; builds on ubuntu:22.04, debian:12 and trixie; installer with the real binaries on debian:12 and ubuntu:24.04; `make test`, Mac and Windows builds.
 - **Not verified:** a real Linux desktop (Wayland, window dragging, fonts), sound started from the window with a real keyboard and speakers, the pkexec dialog during an update.
 - **Dead end:** a `docker exec` running an X query without a deadline wedged the Docker daemon for hours; OrbStack had to be restarted. Every GUI command in a container now gets `timeout`.
+
+## [2026-12-25] correction: the Linux window ships as 0.2.2, not 0.3.0
+
+- **Why:** Leo wants the numbering to continue from 0.2.x. The v0.3.0 release run failed, so nothing was published under that number.
+- **Failure:** `release.yml` copied the icon from `assets/icon.iconset/`, which `.gitignore` leaves out; it existed only on this Mac. The icon is now tracked as `linux/klacko.png`.
+- **Lesson:** 📌 GENERAL: rehearse CI from a fresh clone, not from the working folder; ignored files make local runs lie.

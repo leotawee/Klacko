@@ -27,7 +27,7 @@ jobs:
           VER=$(awk '/^VERSION :=/{print $3}' Makefile)
           mkdir -p "pack/Klacko-$VER-linux-${{ matrix.arch }}"
           cp linux/build/klacko linux/build/klacko-keys linux/build/klacko-gui "pack/Klacko-$VER-linux-${{ matrix.arch }}/"
-          cp assets/icon.iconset/icon_256x256.png "pack/Klacko-$VER-linux-${{ matrix.arch }}/klacko.png"
+          cp linux/klacko.png "pack/Klacko-$VER-linux-${{ matrix.arch }}/klacko.png"
           tar -czf "Klacko-$VER-linux-${{ matrix.arch }}.tar.gz" -C "pack/Klacko-$VER-linux-${{ matrix.arch }}" klacko klacko-keys klacko-gui klacko.png
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:

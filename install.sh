@@ -217,7 +217,7 @@ install_linux() {
     mkdir -p "$HOME/.local/bin"
     install -m 755 "$tmp/klacko" "$HOME/.local/bin/klacko"
     say "installed ~/.local/bin/klacko"
-    # klacko-gui and the icon appeared in 0.3.0; older pinned installs simply stay CLI-only.
+    # klacko-gui and the icon appeared in 0.2.2; older pinned installs simply stay CLI-only.
     if [ -f "$tmp/klacko-gui" ]; then
         if ! gtk3_present && ! install_gtk3; then
             die "could not install GTK3 automatically; install it and re-run: apt install libgtk-3-0 (or libgtk-3-0t64) / dnf install gtk3 / pacman -S gtk3 / zypper install gtk3"

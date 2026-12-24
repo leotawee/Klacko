@@ -41,7 +41,7 @@ install: all
 	sudo install -D -o root -g $(GROUP) -m 2755 build/klacko-keys $(HELPER)
 ifeq ($(GTK),yes)
 	install -m 755 build/klacko-gui $(BIN)/klacko-gui
-	install -D -m 644 ../assets/icon.iconset/icon_256x256.png $(HOME)/.local/share/icons/hicolor/256x256/apps/klacko.png
+	install -D -m 644 klacko.png $(HOME)/.local/share/icons/hicolor/256x256/apps/klacko.png
 	install -D -m 644 /dev/null $(HOME)/.local/share/applications/klacko.desktop
 	printf '[Desktop Entry]\nType=Application\nName=Klacko\nComment=Keyboard sounds\nExec=$(BIN)/klacko-gui\nIcon=klacko\nStartupWMClass=klacko-gui\nTerminal=false\nCategories=Utility;\n' > $(HOME)/.local/share/applications/klacko.desktop
 endif
