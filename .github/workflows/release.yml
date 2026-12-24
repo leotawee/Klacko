@@ -25,7 +25,7 @@ jobs:
       - name: Pack the release tarball
         run: |
           VER=$(awk '/^VERSION :=/{print $3}' Makefile)
-          mkdir "pack/Klacko-$VER-linux-${{ matrix.arch }}"
+          mkdir -p "pack/Klacko-$VER-linux-${{ matrix.arch }}"
           cp linux/build/klacko linux/build/klacko-keys "pack/Klacko-$VER-linux-${{ matrix.arch }}/"
           tar -czf "Klacko-$VER-linux-${{ matrix.arch }}.tar.gz" -C "pack/Klacko-$VER-linux-${{ matrix.arch }}" klacko klacko-keys
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -68,7 +68,7 @@ jobs:
       - run: swift tools/update-key.swift sign build/Klacko-*-windows-x64.msi
       - name: Same certificate as earlier releases
         # Another certificate would drop every user's Accessibility permission.
-        run: codesign -d -r- build/ThocKey.app 2>&1 | grep -q 800ca0598d6d10b87541287bf0fc16c690eadc17
+        run: codesign -d -r- build/Klacko.app 2>&1 | grep -q 800ca0598d6d10b87541287bf0fc16c690eadc17
       # Sign the Linux tarballs with the same update key; install.sh refuses unverified downloads.
       - run: |
           find dist/linux -name 'Klacko-*-linux-*.tar.gz' \

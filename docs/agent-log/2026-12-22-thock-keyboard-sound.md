@@ -251,3 +251,9 @@
 - **Verified:** `make test`, `make`, `make windows`, Mac self-test and UI smoke test; Windows VM upgrade from the released ThocKey 0.1.11 (6/6); Linux builds on Debian amd64/arm64 and Arch, uinput and ALSA null-device proofs; `install.sh` with the real build in debian:12, install and uninstall.
 - **Not verified:** real Linux desktop with real audio and keyboard, Fedora, `update` and the one-line installer against a real release (needs the GitHub repo renamed to Klacko first).
 - **Lesson:** 📌 GENERAL: a privileged process must not load user-controlled configuration or plugins; shrink what it can say, not just who runs it.
+
+## [2026-12-24] repo renamed to leotawee/Klacko; first 0.2.0 CI run failed
+
+- **Action:** renamed the GitHub repo (Leo's "เปลี่ยน"); he pushed main and tag v0.2.0. Fixed `.github/workflows`: `build.yml` still signed `build/ThocKey.app`, `release.yml` used `mkdir` without `-p`.
+- **Result:** no release was published by the failed run. Both Linux architectures built in CI. The other run steps were replayed locally on copies; the keychain import and the GitHub actions themselves were not.
+- **Lesson:** 📌 GENERAL: parsing a workflow proves nothing; run its `run:` blocks before the first tag, and grep them after any rename.

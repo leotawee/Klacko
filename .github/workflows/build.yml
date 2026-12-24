@@ -26,14 +26,14 @@ jobs:
           openssl pkcs12 -export -inkey key.pem -in cert.pem -out test.p12 -passout pass:test \
             -certpbe PBE-SHA1-3DES -keypbe PBE-SHA1-3DES -macalg sha1
           sh "$GITHUB_WORKSPACE/tools/ci-keychain.sh" test.p12 test
-          codesign --force --sign "Thock Signing" "$GITHUB_WORKSPACE/build/ThocKey.app"
-          codesign --verify --deep --strict "$GITHUB_WORKSPACE/build/ThocKey.app"
+          codesign --force --sign "Thock Signing" "$GITHUB_WORKSPACE/build/Klacko.app"
+          codesign --verify --deep --strict "$GITHUB_WORKSPACE/build/Klacko.app"
       - run: brew install mingw-w64 msitools
       - run: make windows
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: thockey-windows-x64
-          path: build/ThocKey-*-windows-x64.msi
+          name: klacko-windows-x64
+          path: build/Klacko-*-windows-x64.msi
 
   linux:
     strategy:
