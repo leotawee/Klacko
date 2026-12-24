@@ -93,6 +93,55 @@ install_macos() {
     say "Allow Klacko under System Settings > Privacy & Security > Accessibility if asked."
 }
 
+# True when a libasound runtime is usable. ldconfig lives in /sbin and is often off a normal
+# user's PATH, so try the usual absolute locations before falling back to the file itself.
+libasound_present() {
+    for ldconfig in "$(command -v ldconfig 2>/dev/null)" /sbin/ldconfig /usr/sbin/ldconfig; do
+        [ -x "$ldconfig" ] || continue
+        "$ldconfig" -p 2>/dev/null | grep -q 'libasound\.so' && return 0
+    done
+    # Multiarch (Debian/Ubuntu), lib64 (Fedora/openSUSE) and plain lib (Arch) layouts.
+    for f in /usr/lib/*/libasound.so.2* /usr/lib64/libasound.so.2* /lib/*/libasound.so.2* \
+        /lib64/libasound.so.2* /lib/libasound.so.2*; do
+        [ -e "$f" ] && return 0
+    done
+    return 1
+}
+
+install_libasound() { # installs the ALSA runtime with the distro package manager; stdin untouched
+    say "libasound is missing; installing the ALSA runtime (sudo may ask for your password)"
+    if command -v apt-get >/dev/null; then
+        # Ubuntu 24.04+/Debian trixie renamed libasound2 to libasound2t64.
+        pkg=libasound2
+        apt-get install -s "$pkg" >/dev/null 2>&1 || pkg=libasound2t64
+        sudo apt-get update </dev/null >/dev/null 2>&1 || true
+        sudo apt-get install -y "$pkg" </dev/null
+    elif command -v dnf >/dev/null; then
+        sudo dnf install -y alsa-lib </dev/null
+    elif command -v pacman >/dev/null; then
+        sudo pacman -S --needed --noconfirm alsa-lib </dev/null
+    elif command -v zypper >/dev/null; then
+        sudo zypper --non-interactive install alsa-lib </dev/null
+    else
+        return 1
+    fi
+}
+
+install_openssl() { # the verifier itself may be absent on minimal installs; stdin untouched
+    if command -v apt-get >/dev/null; then
+        sudo apt-get update </dev/null >/dev/null 2>&1 || true
+        sudo apt-get install -y openssl </dev/null
+    elif command -v dnf >/dev/null; then
+        sudo dnf install -y openssl </dev/null
+    elif command -v pacman >/dev/null; then
+        sudo pacman -S --needed --noconfirm openssl </dev/null
+    elif command -v zypper >/dev/null; then
+        sudo zypper --non-interactive install openssl </dev/null
+    else
+        return 1
+    fi
+}
+
 install_linux() {
     case "$(uname -m)" in
     x86_64) arch=x86_64 ;;
@@ -100,7 +149,10 @@ install_linux() {
     *) die "unsupported architecture: $(uname -m)" ;;
     esac
     # Everything that can refuse the install runs before anything is installed.
-    check_libasound
+    if ! libasound_present && ! install_libasound; then
+        die "could not install libasound automatically; install it and re-run: apt-get install libasound2 (or libasound2t64) / dnf install alsa-lib / pacman -S alsa-lib / zypper install alsa-lib"
+    fi
+    command -v openssl >/dev/null || install_openssl || die "could not install openssl automatically; install it and re-run: apt/dnf/pacman/zypper install openssl"
     command -v openssl >/dev/null || die "openssl is required to verify the download"
     pubkey_pem
     openssl pkey -pubin -in "$tmp/pub.pem" -noout \
@@ -130,16 +182,6 @@ install_linux() {
     say "Download a sound pack:    klacko download nk-creams"
 }
 
-check_libasound() {
-    if ! ldconfig -p 2>/dev/null | grep -q libasound; then
-        if command -v apt-get >/dev/null; then pkg='libasound2 (runtime of the libasound2-dev package)'
-        elif command -v dnf >/dev/null; then pkg='alsa-lib'
-        elif command -v pacman >/dev/null; then pkg='alsa-lib'
-        else pkg='ALSA (libasound)'
-        fi
-        die "libasound is missing; install the ALSA runtime package first: $pkg"
-    fi
-}
 
 main() {
     tmp=$(mktemp -d "${TMPDIR:-/tmp}/klacko-install.XXXXXX")

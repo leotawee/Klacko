@@ -16,7 +16,7 @@ The installer verifies every download against the release signing key before ins
 
 ### Linux details
 
-The installer puts `klacko` in `~/.local/bin` and a small helper, `klacko-keys`, in `/usr/local/libexec` (it needs sudo once: the helper is setgid `input` so it can read the keyboard without running as root). It enables start-at-login, warns you if `~/.local/bin` is not on your `PATH`, and tells you the ALSA package to install (`libasound2` on Debian/Ubuntu, `alsa-lib` on Fedora and Arch) if it is missing — all checks run before anything is installed.
+The installer puts `klacko` in `~/.local/bin` and a small helper, `klacko-keys`, in `/usr/local/libexec` (it needs sudo once: the helper is setgid `input` so it can read the keyboard without running as root). It enables start-at-login, warns you if `~/.local/bin` is not on your `PATH`, and installs the missing ALSA runtime for you (`libasound2` on Debian/Ubuntu, `libasound2t64` on Ubuntu 24.04+ and Debian trixie, `alsa-lib` on Fedora and Arch) — all checks run before anything is installed.
 
 ```sh
 klacko start             # listen in the background
