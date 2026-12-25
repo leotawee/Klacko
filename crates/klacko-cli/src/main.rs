@@ -24,7 +24,7 @@ pub(crate) fn usage() -> i32 {
          \x20 on | off        enable or disable the sound (on also starts the engine)\n\
          \x20 status          what the engine is doing\n\
          \x20 volume [0-100]  show or set the volume\n\
-         \x20 packs           list the installed packs\n\
+         \x20 packs [-m]      list the installed packs (-m: one line per pack)\n\
          \x20 pack <name>     select a pack\n\
          \x20 download [name] list or install a Monkeytype sound pack\n\
          \x20 folder          print the packs folder\n\
@@ -46,6 +46,11 @@ fn run(args: &[String]) -> i32 {
         return usage();
     };
     let rest = &args[1..];
+    // Every command but the pure info ones reads or writes under HOME.
+    if !matches!(cmd, "version" | "about") && !files::has_home() {
+        eprintln!("klacko: HOME is not set");
+        return 1;
+    }
     match cmd {
         "run" => engine::run(),
         "start" => control::start(),
@@ -58,7 +63,7 @@ fn run(args: &[String]) -> i32 {
             [value] => control::volume(Some(value)),
             _ => control::volume(None),
         },
-        "packs" => control::list_packs(),
+        "packs" => control::list_packs(rest.first().is_some_and(|a| a == "-m")),
         "pack" => {
             if rest.is_empty() {
                 return usage();

@@ -338,3 +338,14 @@
 - **Dead end:** Settings seemed to close by itself after the update. The system log shows mouse clicks: Leo was using the Mac at the same time.
 - **Known limit, same as 0.2.3:** `klacko update` without a terminal and without polkit leaves the old `klacko-keys` in place, prints the command to install it, and still exits 0.
 - **Not verified:** Windows sound on a real output device, 200 % scaling on Windows, a real Linux desktop and keyboard.
+
+## [2026-12-25] 0.2.5: bugs found by reading 0.2.4
+
+- **Action:** four Haiku 5.5 agents searched 0.2.4 by area (GitHub had no issues); the findings were checked against the code and 0.2.3 before fixing. All but one came from 0.2.3.
+- **Fixed, Linux:** an HTTP error such as 503 no longer ends a pack early; a helper that could not be installed on update is kept, with a command that works; a missing audio device logs one line instead of one per second; pack folders with spaces work in the window; the keyboard helper ends with the engine; no command falls back to /tmp when HOME is unset.
+- **Fixed, all systems:** special-key sounds survive the 32-file limit; numbered sounds the source dropped are not kept on a new download; NaN samples play as silence and very loud ones no longer wrap.
+- **Fixed, install.sh:** macOS puts the new app beside the old one and swaps, and stops if the old app will not quit; Linux runs every step that can refuse before it writes files; uninstall also removes the autostart entry.
+- **Caught in review:** the first version of the 503 fix ignored curl's exit code, so a file cut off half way (status 200, exit 18) would have been accepted. The first version of the audio fix waited a second between the last periods of a sound. Its unit tests passed in both cases.
+- **Verified:** lint and tests on macOS and Linux, the Windows build; in containers a 503, a cut transfer, no audio device, `off`, an update from a build numbered 0.2.3 without sudo, and install.sh without sudo, with sudo refusing, normally and on uninstall; the macOS part of install.sh in a sandbox folder with stubbed system commands.
+- **Not verified:** the GTK window by eye, real sound and a real keyboard on Linux, sound on Windows.
+- **Lesson:** 📌 GENERAL: when a check moves from an exit code to a status code, keep both; they fail in different ways.

@@ -532,14 +532,14 @@ dependencies = [
 
 [[package]]
 name = "klacko-ca"
-version = "0.2.4"
+version = "0.2.5"
 dependencies = [
  "windows",
 ]
 
 [[package]]
 name = "klacko-cli"
-version = "0.2.4"
+version = "0.2.5"
 dependencies = [
  "alsa",
  "klacko-core",
@@ -548,28 +548,28 @@ dependencies = [
 
 [[package]]
 name = "klacko-core"
-version = "0.2.4"
+version = "0.2.5"
 dependencies = [
  "ed25519-dalek",
 ]
 
 [[package]]
 name = "klacko-gui"
-version = "0.2.4"
+version = "0.2.5"
 dependencies = [
  "gtk",
 ]
 
 [[package]]
 name = "klacko-keys"
-version = "0.2.4"
+version = "0.2.5"
 dependencies = [
  "libc",
 ]
 
 [[package]]
 name = "klacko-mac"
-version = "0.2.4"
+version = "0.2.5"
 dependencies = [
  "block2",
  "ed25519-dalek",
@@ -582,14 +582,14 @@ dependencies = [
 
 [[package]]
 name = "klacko-mac-engine"
-version = "0.2.4"
+version = "0.2.5"
 dependencies = [
  "klacko-core",
 ]
 
 [[package]]
 name = "klacko-tools"
-version = "0.2.4"
+version = "0.2.5"
 dependencies = [
  "base64",
  "ed25519-dalek",
@@ -598,7 +598,7 @@ dependencies = [
 
 [[package]]
 name = "klacko-win"
-version = "0.2.4"
+version = "0.2.5"
 dependencies = [
  "klacko-core",
  "windows",

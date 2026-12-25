@@ -165,6 +165,12 @@ pub fn load(dir: &Path) -> Pack {
         .map(|e| e.file_name())
         .collect();
     files.sort();
+    // Special-key files go first so the MAX_LOADED cap cannot drop them. `sort_by_key` is
+    // stable, so each group keeps its name order.
+    files.sort_by_key(|f| {
+        let name = f.to_string_lossy();
+        !wav_stem(&name).is_some_and(|stem| keys::index_of_name(stem) != 0)
+    });
 
     for file in files {
         if pack.sounds.len() == MAX_LOADED {
@@ -285,16 +291,42 @@ mod tests {
         assert_eq!(pack.sounds.len(), 3);
         let space = usize::from(keys::index_of_name("space"));
         assert!(pack.special[space].is_some());
-        assert!(pack.generic.contains(&0), "1.wav is generic");
+        // Specials decode before ordinary files, so generic sounds no longer start at index 0.
         #[cfg(windows)]
-        assert_eq!(
-            pack.special[usize::from(keys::index_of_name("shift"))],
-            Some(1)
-        );
+        {
+            assert_eq!(
+                pack.special[usize::from(keys::index_of_name("shift"))],
+                Some(0)
+            );
+            assert_eq!(pack.generic.len(), 1, "1.wav is generic");
+        }
         #[cfg(not(windows))]
-        assert!(
-            pack.generic.contains(&1),
-            "Shift.wav is generic off Windows"
+        assert_eq!(
+            pack.generic.len(),
+            2,
+            "1.wav and Shift.wav are generic off Windows"
+        );
+    }
+
+    #[test]
+    fn special_keys_survive_a_crowded_folder() {
+        let dir = std::env::temp_dir().join(format!("klacko-load-crowd-{}", std::process::id()));
+        fs::create_dir_all(&dir).unwrap();
+        // "space.wav" sorts after every numbered file, so the old first-fit loop dropped it
+        // once 32 files had loaded; specials must be decoded first.
+        for n in 1..=40 {
+            fs::write(dir.join(format!("{n}.wav")), tiny_wav()).unwrap();
+        }
+        fs::write(dir.join("space.wav"), tiny_wav()).unwrap();
+        let pack = load(&dir);
+        fs::remove_dir_all(&dir).unwrap();
+
+        assert_eq!(pack.sounds.len(), 32);
+        assert!(pack.special[usize::from(keys::index_of_name("space"))].is_some());
+        assert_eq!(
+            pack.generic.len(),
+            31,
+            "rest of the cap goes to ordinary sounds"
         );
     }
 

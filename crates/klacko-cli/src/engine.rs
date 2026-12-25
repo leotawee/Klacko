@@ -133,9 +133,22 @@ fn play_byte(mixer: &Mixer, pack: &Pack, rng: &mut Rng, b: u8) -> bool {
     }
 }
 
+// The keyboard helper. Dropping it on any exit after start kills and reaps it, so the
+// helper never outlives the engine.
+struct Helper(Child);
+
+impl Drop for Helper {
+    fn drop(&mut self) {
+        // Clear the pid first: once the helper is reaped its number can belong to another process.
+        HELPER_PID.store(0, Ordering::Relaxed);
+        let _ = self.0.kill();
+        let _ = self.0.wait();
+    }
+}
+
 // Starts the helper and returns it with its read end. None when it is missing or exits at
 // once; the reason goes to stderr.
-fn spawn_helper() -> Option<(Child, ChildStdout)> {
+fn spawn_helper() -> Option<(Helper, ChildStdout)> {
     let helper_c = std::ffi::CString::new(HELPER).ok()?;
     // SAFETY: helper_c is a valid NUL-terminated path; access takes no other pointers.
     if unsafe { libc::access(helper_c.as_ptr(), libc::X_OK) } != 0 {
@@ -147,7 +160,7 @@ fn spawn_helper() -> Option<(Child, ChildStdout)> {
         .stdout(Stdio::piped())
         .spawn();
     let mut child = match spawned {
-        Ok(child) => child,
+        Ok(child) => Helper(child),
         Err(_) => {
             // A failed exec shows up as an exit after the same 300 ms wait.
             std::thread::sleep(Duration::from_millis(300));
@@ -155,7 +168,7 @@ fn spawn_helper() -> Option<(Child, ChildStdout)> {
             return None;
         }
     };
-    let stdout = child.stdout.take()?;
+    let stdout = child.0.stdout.take()?;
     // SAFETY: the fd is open and owned by `stdout`; F_SETFL with O_NONBLOCK takes no pointers.
     unsafe {
         libc::fcntl(
@@ -164,10 +177,10 @@ fn spawn_helper() -> Option<(Child, ChildStdout)> {
             libc::O_NONBLOCK,
         )
     };
-    HELPER_PID.store(child.id() as i32, Ordering::Relaxed);
+    HELPER_PID.store(child.0.id() as i32, Ordering::Relaxed);
     // A helper that cannot read any keyboard exits at once: surface that as a clear error.
     std::thread::sleep(Duration::from_millis(300));
-    if let Ok(Some(_)) = child.try_wait() {
+    if let Ok(Some(_)) = child.0.try_wait() {
         eprintln!("klacko: {HELPER} exited at once — cannot read any keyboard");
         return None;
     }
@@ -185,6 +198,7 @@ fn engine_loop(helper: &mut ChildStdout, settings: &mut Settings, pack: &mut Pac
     let mut mixer = Mixer::new();
     let mut pcm: Option<PCM> = None;
     let mut tail = 0u32; // silent periods still owed to the device after the last sound drains
+    let mut audio_failed = false; // the "cannot open ALSA" line is logged once per outage
     let mut frames = [0i16; PERIOD * 2];
 
     loop {
@@ -247,10 +261,15 @@ fn engine_loop(helper: &mut ChildStdout, settings: &mut Settings, pack: &mut Pac
         // Audio: one period per loop turn; the write blocks about 6 ms, which paces the loop.
         if mixer.active() > 0 {
             let Some(dev) = pcm.take().or_else(audio_open) else {
-                eprintln!("klacko: cannot open the ALSA default device — sounds are silent");
-                std::thread::sleep(Duration::from_secs(1));
+                // A failed open drops the queued sounds: keeping them would spin on a dead device.
+                mixer = Mixer::new();
+                if !audio_failed {
+                    audio_failed = true;
+                    eprintln!("klacko: cannot open the ALSA default device — sounds are silent");
+                }
                 continue;
             };
+            audio_failed = false;
             mixer.render_i16(pack, settings.volume as f32 / 100.0, OUT_RATE, &mut frames);
             let mut res = write_period(&dev, &frames);
             if is_epipe(&res) {
@@ -312,7 +331,8 @@ pub fn run() -> i32 {
         );
         return 3;
     };
-    let Some((_helper_child, mut helper)) = spawn_helper() else {
+    // The guard keeps the helper owned until run returns, so every exit after start reaps it.
+    let Some((_helper, mut helper)) = spawn_helper() else {
         return 1;
     };
     // SAFETY: engine_dies only calls async-signal-safe functions.
