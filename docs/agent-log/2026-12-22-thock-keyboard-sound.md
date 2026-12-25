@@ -322,3 +322,9 @@
 - **Verified live:** the Accessibility grant carries over; a key press starts Klacko's audio and it stops when idle; silent when switched off; slider, pack choice, download, start at login, About, close and reopen, one instance, quit; no crash report. Footprint 26 MB, same as Swift.
 - **Verified live, updater:** a Rust build numbered 0.1.9 in `~/Applications` offered the published 0.2.3, downloaded it, checked it, replaced itself and restarted.
 - **Not verified:** Windows sound by ear or meter, 200 % scaling on Windows, a real Linux desktop, the update from a published 0.2.4.
+
+## [2026-12-25] README: gaps left after the Rust rewrite
+
+- **Action:** README now says Klacko is written in Rust and where the code is, lists `klacko-gui` and the macOS checks under building, and no longer limits start at login to macOS.
+- **Why:** Leo asked whether the README was updated. PR #1 had changed the build and release sections only where they were wrong.
+- **Lesson:** after a rewrite, read the whole README against the Makefiles, not only the lines that mention removed files.
