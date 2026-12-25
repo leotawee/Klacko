@@ -81,8 +81,11 @@ fn fill(
     Ok(count)
 }
 
-/// Copies every regular file of the existing pack that the new download did not write, so
-/// user-added sounds survive a re-download. Any copy error fails the whole download.
+/// Copies the files of the existing pack into the new download, so user-added sounds survive a
+/// re-download. Skipped: any name the new download already has (`SOURCE.txt`, the fetched
+/// sounds), and the downloader's own numbered names `<n>.wav` for `1..=MAX_SOUNDS`, so a
+/// numbered sound the source dropped is not carried over. `space.wav`, `01.wav`, `33.wav` and
+/// `notes.txt` are kept. Any copy error fails the whole download.
 fn carry_over(dst: &Path, part: &Path) -> Result<(), String> {
     let Ok(entries) = fs::read_dir(dst) else {
         return Ok(());
@@ -93,8 +96,11 @@ fn carry_over(dst: &Path, part: &Path) -> Result<(), String> {
         if !path.is_file() {
             continue;
         }
-        let target = part.join(entry.file_name());
-        if target.exists() {
+        let name = entry.file_name();
+        let downloader_name =
+            (1..=MAX_SOUNDS).any(|n| name.to_str() == Some(format!("{n}.wav").as_str()));
+        let target = part.join(&name);
+        if downloader_name || target.exists() {
             continue;
         }
         fs::copy(&path, &target).map_err(|e| e.to_string())?;
@@ -228,6 +234,31 @@ mod tests {
         assert!(
             !d.join(format!("{}.old", folder_name(4, "nk creams")))
                 .exists()
+        );
+    }
+
+    #[test]
+    fn redownload_drops_dropped_numbered_sounds_but_keeps_user_files() {
+        let d = dir("carry");
+        download_pack(&d, 3, &mut fake(2)).unwrap();
+        let folder = d.join(folder_name(4, "nk creams"));
+        fs::write(folder.join("5.wav"), b"dropped by the source").unwrap();
+        fs::write(folder.join("space.wav"), b"mine").unwrap();
+        fs::write(folder.join("01.wav"), b"also mine").unwrap();
+        fs::write(folder.join("SOURCE.txt"), b"stale").unwrap();
+
+        download_pack(&d, 3, &mut fake(1)).unwrap();
+        assert!(
+            !folder.join("5.wav").exists(),
+            "a numbered sound the source dropped is not kept"
+        );
+        assert_eq!(fs::read(folder.join("space.wav")).unwrap(), b"mine");
+        assert_eq!(fs::read(folder.join("01.wav")).unwrap(), b"also mine");
+        assert!(
+            fs::read_to_string(folder.join("SOURCE.txt"))
+                .unwrap()
+                .contains("Source: "),
+            "the fresh SOURCE.txt is not overwritten by the old one"
         );
     }
 

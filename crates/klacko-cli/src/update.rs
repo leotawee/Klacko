@@ -216,9 +216,9 @@ pub fn update(args: &[String]) -> i32 {
 
     // The helper needs root to install. A terminal gets sudo; without one (the GUI, an
     // autostart) pkexec asks for the password and reports cancel or failure.
-    let newkeys = scratch.join("klacko-keys");
-    let newkeys_s = newkeys.to_string_lossy().into_owned();
-    match slurp(&newkeys) {
+    let newkeys = slurp(&scratch.join("klacko-keys"));
+    let mut helper_pending = false;
+    match &newkeys {
         Some(nkeys) if slurp(Path::new(HELPER)).as_deref() != Some(nkeys.as_slice()) => {
             let tty = io::stdin().is_terminal();
             println!(
@@ -226,18 +226,16 @@ pub fn update(args: &[String]) -> i32 {
                 if tty { "password" } else { "approval" }
             );
             let tool = if tty { "sudo" } else { "pkexec" };
+            let newkeys_s = scratch.join("klacko-keys").to_string_lossy().into_owned();
             let rc = run_fg(&[
                 tool, "install", "-o", "root", "-g", "input", "-m", "2755", &newkeys_s, HELPER,
             ]);
             if rc == 127 {
-                eprintln!(
-                    "klacko: neither sudo nor pkexec is available — install the helper by hand:\n  sudo install -o root -g input -m 2755 {newkeys_s} {HELPER}"
-                );
+                eprintln!("klacko: neither sudo nor pkexec is available");
             } else if rc != 0 {
-                eprintln!(
-                    "klacko: the helper install was cancelled or failed ({rc}) — the new helper is at {newkeys_s}"
-                );
+                eprintln!("klacko: the helper install was cancelled or failed ({rc})");
             }
+            helper_pending = rc != 0;
         }
         Some(_) => {}
         None => eprintln!(
@@ -245,11 +243,58 @@ pub fn update(args: &[String]) -> i32 {
         ),
     }
 
+    // The scratch folder is removed below, so a failed install keeps a copy of the new helper
+    // in the state folder and prints the command that installs it.
+    let keep = state_dir().join("klacko-keys");
+    if helper_pending {
+        let kept = newkeys
+            .as_deref()
+            .is_some_and(|nkeys| write_file(&keep, nkeys, 0o755));
+        if kept {
+            println!(
+                "klacko: install the new helper by hand with:\n  sudo install -o root -g input -m 2755 {} {HELPER}",
+                shell_quote(&keep.to_string_lossy())
+            );
+        } else {
+            eprintln!(
+                "klacko: cannot keep the new helper at {} — the keyboard helper stays the old one",
+                keep.display()
+            );
+        }
+    }
+
     rmtree(&scratch);
     let _ = std::fs::remove_file(&tar);
     let _ = std::fs::remove_file(&sig);
-    println!(
-        "klacko: updated to {candidate} — restart with `klacko stop && klacko start` if it is running"
-    );
+    if helper_pending {
+        println!(
+            "klacko: updated to {candidate}, but the keyboard helper is still the old one — restart with `klacko stop && klacko start` if it is running"
+        );
+    } else {
+        // A copy from an earlier failed install is stale now that the helper matches.
+        let _ = std::fs::remove_file(&keep);
+        println!(
+            "klacko: updated to {candidate} — restart with `klacko stop && klacko start` if it is running"
+        );
+    }
     0
+}
+
+// Single-quotes `s` for a POSIX shell, so a path with spaces pastes as one word.
+fn shell_quote(s: &str) -> String {
+    format!("'{}'", s.replace('\'', "'\\''"))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn shell_quote_keeps_a_path_as_one_word() {
+        assert_eq!(
+            shell_quote("/home/a b/klacko-keys"),
+            "'/home/a b/klacko-keys'"
+        );
+        assert_eq!(shell_quote("it's"), "'it'\\''s'");
+    }
 }

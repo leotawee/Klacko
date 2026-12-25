@@ -35,10 +35,23 @@ pubkey_pem() { # writes the embedded public key as PEM to $tmp/pub.pem
     echo '-----END PUBLIC KEY-----' >> "$tmp/pub.pem"
 }
 
+# quit_app <name>: ask a macOS app to quit and wait until it has. One with a dialog open refuses,
+# and replacing it then would leave the old copy running from a deleted bundle.
+quit_app() {
+    pgrep -u "$(id -u)" -x "$1" >/dev/null || return 0
+    osascript -e "quit app \"$1\"" >/dev/null 2>&1 || true
+    tries=0
+    while pgrep -u "$(id -u)" -x "$1" >/dev/null; do
+        tries=$((tries + 1))
+        [ "$tries" -le 20 ] || die "$1 is still running; close its open dialog, quit it and run this again"
+        sleep 0.5
+    done
+}
+
 uninstall() {
     case "$(uname -s)" in
     Darwin)
-        osascript -e 'quit app "Klacko"' >/dev/null 2>&1 || true
+        quit_app Klacko
         for app in /Applications/Klacko.app "$HOME/Applications/Klacko.app"; do
             if [ -d "$app" ]; then
                 rm -rf "$app" || sudo rm -rf "$app"
@@ -47,7 +60,10 @@ uninstall() {
         done
         # Keep the bundle id, so the label stays unchanged for existing installs.
         plist="$HOME/Library/LaunchAgents/io.github.vactuzx-dot.thock.menubar.plist"
-        [ -f "$plist" ] && rm -f "$plist" && say "removed the LaunchAgent"
+        if [ -f "$plist" ]; then
+            rm -f "$plist"
+            say "removed the LaunchAgent"
+        fi
         ;;
     Linux)
         if [ -x "$HOME/.local/bin/klacko" ]; then
@@ -58,7 +74,9 @@ uninstall() {
         gui="$HOME/.local/bin/klacko-gui"
         desktop="$HOME/.local/share/applications/klacko.desktop"
         icon="$HOME/.local/share/icons/hicolor/256x256/apps/klacko.png"
-        for f in "$gui" "$desktop" "$icon"; do
+        # `login off` removes this one, but only while the klacko command is still there.
+        autostart="$HOME/.config/autostart/klacko.desktop"
+        for f in "$gui" "$desktop" "$icon" "$autostart"; do
             [ -f "$f" ] && rm -f "$f" && say "removed $f"
         done
         if [ -f /usr/local/libexec/klacko-keys ]; then
@@ -81,19 +99,31 @@ install_macos() {
     # Only a copy signed by the release certificate may be installed.
     codesign --verify --strict -R='certificate leaf = H"800ca0598d6d10b87541287bf0fc16c690eadc17"' "$app" \
         || die "signature check failed; refusing to install"
-    # Old copies hold the Accessibility grant and keep the bundle busy; quit them first.
-    osascript -e 'quit app "Klacko"' >/dev/null 2>&1 || true
-    osascript -e 'quit app "ThocKey"' >/dev/null 2>&1 || true
-    if [ -d /Applications/ThocKey.app ]; then
-        rm -rf /Applications/ThocKey.app || sudo rm -rf /Applications/ThocKey.app
-    fi
     dest=/Applications/Klacko.app
     if [ ! -w /Applications ]; then
         mkdir -p "$HOME/Applications"
         dest="$HOME/Applications/Klacko.app"
     fi
-    rm -rf "$dest"
-    mv "$app" "$dest"
+    # Copy next to the destination first: the swap below is then two renames on one volume, and a
+    # full disk or a refused copy leaves the installed app alone.
+    staged="${dest%/*}/.Klacko.app.new"
+    old="${dest%/*}/.Klacko.app.old"
+    rm -rf "$staged" "$old"
+    mv "$app" "$staged" || die "could not copy Klacko to ${dest%/*}"
+    # Old copies hold the Accessibility grant and keep the bundle busy; quit them first.
+    quit_app Klacko
+    quit_app ThocKey
+    if [ -d /Applications/ThocKey.app ]; then
+        rm -rf /Applications/ThocKey.app || sudo rm -rf /Applications/ThocKey.app
+    fi
+    if [ -d "$dest" ]; then
+        mv "$dest" "$old" || die "could not replace $dest"
+    fi
+    if ! mv "$staged" "$dest"; then
+        [ ! -d "$old" ] || mv "$old" "$dest"
+        die "could not install $dest"
+    fi
+    rm -rf "$old" || sudo rm -rf "$old"
     say "installed $dest"
     open "$dest"
     say "Allow Klacko under System Settings > Privacy & Security > Accessibility if asked."
@@ -214,14 +244,21 @@ install_linux() {
         -in "$tmp/klacko.tar.gz" -sigfile "$tmp/klacko.tar.gz.sig" \
         >/dev/null || die "signature check failed; refusing to install"
     tar -xzf "$tmp/klacko.tar.gz" -C "$tmp"
+    if [ -f "$tmp/klacko-gui" ] && ! gtk3_present && ! install_gtk3; then
+        die "could not install GTK3 automatically; install it and re-run: apt install libgtk-3-0 (or libgtk-3-0t64) / dnf install gtk3 / pacman -S gtk3 / zypper install gtk3"
+    fi
+    # The helper is the one step that needs sudo: first, so a refusal leaves nothing half installed.
+    command -v sudo >/dev/null || die "sudo is required to install the keyboard helper"
+    sudo install -d -o root -g root -m 755 /usr/local/libexec
+    # Minimal systems and containers may lack the input group a desktop distro always has.
+    getent group input >/dev/null || sudo groupadd -r input
+    sudo install -o root -g input -m 2755 "$tmp/klacko-keys" /usr/local/libexec/klacko-keys
+    say "installed /usr/local/libexec/klacko-keys"
     mkdir -p "$HOME/.local/bin"
     install -m 755 "$tmp/klacko" "$HOME/.local/bin/klacko"
     say "installed ~/.local/bin/klacko"
     # klacko-gui and the icon appeared in 0.2.2; older pinned installs simply stay CLI-only.
     if [ -f "$tmp/klacko-gui" ]; then
-        if ! gtk3_present && ! install_gtk3; then
-            die "could not install GTK3 automatically; install it and re-run: apt install libgtk-3-0 (or libgtk-3-0t64) / dnf install gtk3 / pacman -S gtk3 / zypper install gtk3"
-        fi
         # polkit/pkexec is only needed for the GUI's sudo prompt; nice to have, not worth failing over.
         command -v pkexec >/dev/null || install_polkit || true
         install -m 755 "$tmp/klacko-gui" "$HOME/.local/bin/klacko-gui"
@@ -244,11 +281,6 @@ StartupWMClass=klacko-gui
 DESKTOP
         say "installed the applications-menu entry"
     fi
-    sudo install -d -o root -g root -m 755 /usr/local/libexec
-    # Minimal systems and containers may lack the input group a desktop distro always has.
-    getent group input >/dev/null || sudo groupadd -r input
-    sudo install -o root -g input -m 2755 "$tmp/klacko-keys" /usr/local/libexec/klacko-keys
-    say "installed /usr/local/libexec/klacko-keys"
     # macOS and Windows start at login by default; keep Linux on par.
     "$HOME/.local/bin/klacko" login on
     case ":$PATH:" in
@@ -269,7 +301,8 @@ DESKTOP
 
 main() {
     tmp=$(mktemp -d "${TMPDIR:-/tmp}/klacko-install.XXXXXX")
-    trap 'rm -rf "$tmp"' EXIT INT TERM
+    staged=
+    trap 'rm -rf "$tmp" ${staged:+"$staged"}' EXIT INT TERM
     case "${1-}" in
     uninstall) uninstall ;;
     "")

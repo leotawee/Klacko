@@ -223,7 +223,8 @@ fn usable_packs(packs: &Path) -> Vec<String> {
 }
 
 // `packs`: list the installed packs; the selected one is starred.
-pub fn list_packs() -> i32 {
+// `-m` prints one line per pack as `<star>\t<folder>\t<title>` for the GUI.
+pub fn list_packs(machine: bool) -> i32 {
     let packs = packs_dir();
     if fs::read_dir(&packs).is_err() {
         println!("klacko: no packs installed yet — try `klacko download`");
@@ -240,6 +241,16 @@ pub fn list_packs() -> i32 {
     }
     for name in &names {
         let title = packs::title(name);
+        if machine {
+            // A tab or newline in the name would corrupt the tab-separated line.
+            if !name.contains(['\t', '\n']) {
+                println!(
+                    "{}\t{name}\t{title}",
+                    if *name == s.pack { "*" } else { "" }
+                );
+            }
+            continue;
+        }
         println!(
             "{} {:<24} {}",
             if *name == s.pack { "*" } else { " " },
@@ -348,17 +359,14 @@ pub fn download(want: Option<&str>) -> i32 {
     // A sound counts only when it is a RIFF file of at least 44 bytes, as the engine checks.
     let mut got = 0u32;
     let mut fetch = |url: &str| -> Fetch {
-        let (rc, body) = run_out(&["curl", "-fsS", "--max-time", "30", url]);
-        match rc {
-            22 => Fetch::NotFound, // HTTP 404: the expected end of the pack
-            0 if body.len() >= 44
-                && body.starts_with(b"RIFF")
-                && body.len() <= download::MAX_FILE =>
-            {
+        // No `curl -f`: its exit 22 lumps 429 and 503 in with the expected 404.
+        let (rc, out) = run_out(&["curl", "-sS", "--max-time", "30", "-w", "%{http_code}", url]);
+        match classify_http(rc, &out) {
+            Fetch::Data(data) => {
                 got += 1;
-                Fetch::Data(body)
+                Fetch::Data(data)
             }
-            _ => Fetch::Failed,
+            other => other,
         }
     };
     match download::download_pack(&packs, index, &mut fetch) {
@@ -373,5 +381,64 @@ pub fn download(want: Option<&str>) -> i32 {
             eprintln!("klacko: download of {folder} failed (got {got} sounds) — nothing was kept");
             1
         }
+    }
+}
+
+// Splits curl's trailing "%{http_code}" off the response body. A body that is too short to
+// carry the code (a connection error, no HTTP reply) reads as status 0.
+fn split_status(out: &[u8]) -> (u16, &[u8]) {
+    let cut = out.len().saturating_sub(3);
+    let code = std::str::from_utf8(&out[cut..])
+        .ok()
+        .and_then(|s| s.trim().parse().ok())
+        .unwrap_or(0);
+    (code, &out[..cut])
+}
+
+// A 200 body is sound data, a 404 is the expected end of the pack, and anything else (a 429
+// or 503 for example) is a failed request. So is any curl error: a transfer cut off half way
+// still reports 200.
+fn classify_http(rc: i32, out: &[u8]) -> Fetch {
+    if rc != 0 {
+        return Fetch::Failed;
+    }
+    let (code, body) = split_status(out);
+    match code {
+        404 => Fetch::NotFound,
+        200 if body.len() >= 44
+            && body.starts_with(b"RIFF")
+            && body.len() <= download::MAX_FILE =>
+        {
+            Fetch::Data(body.to_vec())
+        }
+        _ => Fetch::Failed,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn split_status_reads_the_trailing_code() {
+        assert_eq!(split_status(b"RIFF-data200"), (200, &b"RIFF-data"[..]));
+        assert_eq!(split_status(b""), (0, &b""[..]));
+        assert_eq!(split_status(b"ab"), (0, &b""[..])); // too short for a code
+    }
+
+    #[test]
+    fn classify_http_tells_404_from_other_errors() {
+        let mut sound = b"RIFF".to_vec();
+        sound.resize(60, 0);
+        sound.extend_from_slice(b"200");
+        assert!(matches!(classify_http(0, &sound), Fetch::Data(_)));
+        // curl 18: the connection closed before the whole file arrived.
+        assert!(matches!(classify_http(18, &sound), Fetch::Failed));
+
+        assert!(matches!(classify_http(0, b"404"), Fetch::NotFound));
+        // These two were indistinguishable under `curl -f` (both exit 22).
+        assert!(matches!(classify_http(0, b"RIFF503"), Fetch::Failed));
+        assert!(matches!(classify_http(7, b"000"), Fetch::Failed)); // no HTTP reply
+        assert!(matches!(classify_http(0, b"RIFF200"), Fetch::Failed)); // too short to be a sound
     }
 }

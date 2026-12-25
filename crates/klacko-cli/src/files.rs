@@ -18,6 +18,16 @@ pub fn home() -> PathBuf {
     }
 }
 
+// Commands that touch the settings or packs need HOME; only `version` and `about` work without it.
+pub fn has_home() -> bool {
+    home_set(std::env::var_os("HOME").as_deref())
+}
+
+// Pure so the missing/empty cases are testable without touching the process env.
+fn home_set(home: Option<&std::ffi::OsStr>) -> bool {
+    matches!(home, Some(h) if !h.is_empty())
+}
+
 pub fn packs_dir() -> PathBuf {
     home().join(".local/share/klacko/packs")
 }
@@ -210,4 +220,16 @@ pub fn slurp(path: &Path) -> Option<Vec<u8>> {
         return None;
     }
     fs::read(path).ok()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn home_set_rejects_missing_and_empty() {
+        assert!(!home_set(None));
+        assert!(!home_set(Some(std::ffi::OsStr::new(""))));
+        assert!(home_set(Some(std::ffi::OsStr::new("/root"))));
+    }
 }

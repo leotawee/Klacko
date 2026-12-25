@@ -73,7 +73,11 @@ pub fn decode(data: &[u8]) -> Option<Pcm> {
                     samples.push(match (bits, tag) {
                         (16, _) => f32::from(i16::from_le_bytes([p[0], p[1]])) / 32768.0,
                         (_, 1) => le32(p) as i32 as f32 / 2_147_483_648.0,
-                        _ => f32::from_bits(le32(p)),
+                        // NaN or infinity would poison the whole mix; play them as silence.
+                        _ => match f32::from_bits(le32(p)) {
+                            v if v.is_finite() => v,
+                            _ => 0.0,
+                        },
                     });
                 }
                 pcm = Some(Pcm { samples, rate });
@@ -163,6 +167,19 @@ mod tests {
         assert_eq!(p.frames(), 2);
         assert_eq!(p.samples[0], 0.25);
         assert_eq!(p.samples[2], -0.5);
+    }
+
+    #[test]
+    fn non_finite_float32_decodes_to_silence() {
+        let data: Vec<u8> = [f32::NAN, f32::INFINITY, f32::NEG_INFINITY, 1.5]
+            .iter()
+            .flat_map(|s| s.to_le_bytes())
+            .collect();
+        let w = riff(&fmt(3, 1, 44100, 32), data.len() as u32, &data);
+        let p = decode(&w).unwrap();
+        assert_eq!(p.frames(), 4);
+        // Mono is duplicated to stereo by the decoder.
+        assert_eq!(p.samples, [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.5, 1.5]);
     }
 
     #[test]

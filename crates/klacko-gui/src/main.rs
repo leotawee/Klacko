@@ -157,7 +157,7 @@ fn on_action(_rc: i32, out: String) {
 
 fn refresh() {
     run_argv(&["status", "-m"], on_status);
-    run_argv(&["packs"], on_installed_list);
+    run_argv(&["packs", "-m"], on_installed_list);
 }
 
 fn on_status(rc: i32, out: String) {
@@ -335,7 +335,7 @@ fn on_update_done(_rc: i32, out: String) {
         s.updating = false;
         s.newest.clear();
     });
-    let line = first_line(&out);
+    let line = parse::last_line(&out);
     say(if line.is_empty() {
         "update failed or was cancelled"
     } else {
@@ -370,11 +370,11 @@ fn on_folder_found(rc: i32, out: String) {
         return;
     }
     // Spawns xdg-open directly; the CLI is not involved once the folder is known.
-    let dir = out
-        .split_whitespace()
-        .next()
-        .map(|d| cap(d, 4095))
-        .unwrap_or("");
+    // The path is the whole first line: a folder can hold spaces.
+    let dir = cap(out.lines().next().unwrap_or(""), 4095);
+    if dir.is_empty() {
+        return;
+    }
     let _ = gio::Subprocess::newv(
         &[OsStr::new("xdg-open"), OsStr::new(dir)],
         gio::SubprocessFlags::NONE,

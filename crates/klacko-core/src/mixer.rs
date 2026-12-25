@@ -70,8 +70,8 @@ impl Mixer {
         }
     }
 
-    /// Writes interleaved stereo 16-bit. Each voice is truncated to i32 before summing, then the
-    /// sum is clamped. `out.len()` must be even.
+    /// Writes interleaved stereo 16-bit. Each voice is truncated to i32 before summing, the sum
+    /// saturates instead of wrapping, and the result is clamped. `out.len()` must be even.
     pub fn render_i16(&self, pack: &Pack, gain: f32, out_rate: u32, out: &mut [i16]) {
         const CHUNK: usize = 256;
         let gain = f64::from(gain) * 32767.0;
@@ -80,8 +80,9 @@ impl Mixer {
             let n = chunk.len();
             acc[..n].fill(0);
             self.mix(pack, out_rate, n / 2, |f, l, r| {
-                acc[2 * f] += (f64::from(l) * gain) as i32;
-                acc[2 * f + 1] += (f64::from(r) * gain) as i32;
+                // Saturate instead of wrapping: enough loud voices must stay loud, not flip sign.
+                acc[2 * f] = acc[2 * f].saturating_add((f64::from(l) * gain) as i32);
+                acc[2 * f + 1] = acc[2 * f + 1].saturating_add((f64::from(r) * gain) as i32);
             });
             for (o, a) in chunk.iter_mut().zip(&acc[..n]) {
                 *o = (*a).clamp(i32::from(i16::MIN), i32::from(i16::MAX)) as i16;
@@ -175,6 +176,19 @@ mod tests {
         }
         m.render_i16(&quiet, 1.0, 44100, &mut out);
         assert!(out.iter().all(|&s| s == i16::MIN));
+    }
+
+    #[test]
+    fn loud_voices_saturate_instead_of_wrapping() {
+        let m = Mixer::new();
+        // Two voices at 1e5 with gain 1.0 overflow i32 when summed; without saturating_add
+        // the wrapped sum (-2) would render as near-silence.
+        let loud = pack_of(44100, 1, 1e5);
+        assert!(m.play(0));
+        assert!(m.play(0));
+        let mut out = [0i16; 2];
+        m.render_i16(&loud, 1.0, 44100, &mut out);
+        assert_eq!(out, [i16::MAX; 2]);
     }
 
     #[test]
