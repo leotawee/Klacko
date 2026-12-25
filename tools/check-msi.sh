@@ -22,6 +22,12 @@ expect "an earlier Klacko is replaced, not kept side by side" \
 expect "files in the package" "$(count File)" "1"
 expect "installed program" "$(cell File KlackoExe 3)" "Klacko.exe"
 expect "the program is this build, not an older one" "$(cell File KlackoExe 4)" "$(wc -c < "$exe" | tr -d ' ')"
+# wixl leaves File.Version empty, and Windows Installer never replaces a versioned file with an
+# unversioned one: with a version resource in the exe the next update would remove Klacko.
+expect "file version in the package" "$(cell File KlackoExe 5)" ""
+if LC_ALL=C tr -d '\000' < "$exe" | LC_ALL=C grep -aq VS_VERSION_INFO; then
+    fail "Klacko.exe carries a version resource: updates would remove it instead of replacing it"
+fi
 expect "Start Menu shortcut" "$(cell Shortcut StartMenu 2)/$(cell Shortcut StartMenu 5)" \
     "ProgramMenuFolder/[INSTALLFOLDER]Klacko.exe"
 

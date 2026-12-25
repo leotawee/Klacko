@@ -1,0 +1,22 @@
+[package]
+name = "klacko-mac"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish = false
+
+[[bin]]
+name = "Klacko"
+path = "src/main.rs"
+
+[dependencies]
+objc2 = "=0.6.4"
+objc2-foundation = "=0.3.2"
+objc2-app-kit = { version = "=0.3.2", default-features = false, features = ["std", "AppKitDefines", "NSBezierPath", "NSButton", "NSCell", "NSColor", "NSControl", "NSFont", "NSGraphics", "NSGraphicsContext", "NSImageRep", "NSFontDescriptor", "block2", "objc2-core-foundation", "objc2-core-graphics", "NSImage", "NSResponder", "NSSlider", "NSSliderCell", "NSText", "NSTextField", "NSActionCell", "NSView", "NSAttributedString", "NSColorSpace", "NSWindow", "NSApplication", "NSStatusBar", "NSStatusBarButton", "NSStatusItem", "NSMenu", "NSMenuItem", "NSPopUpButton", "NSRunningApplication", "NSWorkspace", "NSAlert", "NSPanel", "NSEvent", "NSScreen", "NSStackView", "NSLayoutAnchor", "NSLayoutConstraint", "NSAppearance", "libc"] }
+block2 = "=0.6.2"
+klacko-core = { path = "../klacko-core" }
+klacko-mac-engine = { path = "../klacko-mac-engine" }
+
+
+[dev-dependencies]
+ed25519-dalek = { version = "=3.0.0", default-features = false }

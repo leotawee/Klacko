@@ -1,0 +1,11 @@
+[package]
+name = "klacko-tools"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish = false
+
+[dependencies]
+base64 = "=0.22.1"
+ed25519-dalek = { version = "=3.0.0", default-features = false }
+klacko-core = { path = "../klacko-core" }

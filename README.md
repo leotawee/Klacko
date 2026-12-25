@@ -2,7 +2,7 @@
 
 Monkeytype-style keyboard sounds for every key you type, in any app. Holding a key sounds once; auto-repeat is silent.
 
-On macOS Klacko lives in the menu bar and the Dock; a small settings window turns the sound on or off, sets the volume and picks a sound pack. On Linux it is a background command with no window.
+On macOS Klacko lives in the menu bar and the Dock; a small settings window turns the sound on or off, sets the volume and picks a sound pack. On Linux it runs as a background command, and `klacko-gui` adds a small GTK3 window when GTK3 is installed.
 
 ## Install
 
@@ -33,7 +33,7 @@ sh install.sh uninstall  # remove everything, including the menu entry
 - Sound packs downloadable from inside the app, or bring your own `.wav` files
 - Start at login (macOS)
 - Audio output stops when you stop typing
-- One app with no third-party dependencies
+- Single self-contained binaries; Linux needs ALSA (and GTK3 for `klacko-gui`) at runtime
 
 ## Requirements
 
@@ -88,7 +88,7 @@ On macOS, click the menu bar icon to toggle the sound, change the volume or open
 
 ## Sound packs
 
-On macOS pick one under **get more** in Settings; packs are stored in `~/Library/Application Support/thock/packs/<pack>/`. On Linux run `klacko pack get <pack>`; packs are stored in `~/.local/share/klacko/packs/<pack>/`.
+On macOS pick one under **get more** in Settings; packs are stored in `~/Library/Application Support/thock/packs/<pack>/`. On Linux run `klacko download <name>` to install a pack and `klacko pack <name>` to select it; packs are stored in `~/.local/share/klacko/packs/<pack>/`.
 
 Your own files may be PCM 16/32-bit or float32 `.wav`, mono or stereo.
 
@@ -105,7 +105,7 @@ Downloads are Ed25519-signed; the macOS installer also requires the release cert
 
 ## Building from source
 
-macOS needs the Xcode Command Line Tools; Linux needs a C compiler and ALSA headers (`libasound2-dev`, `alsa-lib-devel` or `alsa-lib`).
+Needs [rustup](https://rustup.rs/) (`rust-toolchain.toml` pins the compiler). macOS also needs the Xcode Command Line Tools. Linux needs ALSA headers (`libasound2-dev`, `alsa-lib-devel` or `alsa-lib`) and, for `klacko-gui`, GTK3 dev files (`libgtk-3-dev` or `gtk3`). Windows builds need `brew install mingw-w64 msitools`.
 
 ```sh
 make                  # macOS: build/Klacko.app
@@ -124,7 +124,7 @@ build/Klacko.app/Contents/MacOS/Klacko -t
 
 ## Releasing
 
-GitHub Actions builds every push and publishes a release when a `vX.Y.Z` tag matching `VERSION` in the Makefile is pushed. The signing keys are stored once with `sh tools/ci-secrets.sh`, and each release waits for the owner's approval.
+GitHub Actions builds every push and publishes a release when a `vX.Y.Z` tag matching `version` in `[workspace.package]` of `Cargo.toml` is pushed. The signing keys are stored once with `sh tools/ci-secrets.sh`, and each release waits for the owner's approval.
 
 ## Contributing
 
@@ -135,7 +135,6 @@ Issues and pull requests are welcome.
 - Made by [leotawee](https://github.com/leotawee).
 - Sound packs are downloaded from the [Monkeytype](https://github.com/monkeytypegame/monkeytype) repository (GPL-3.0). This repository does not distribute any audio.
 - The `nk creams` recordings are by Glarses ([Monkeytype v1.4.15](https://github.com/monkeytypegame/monkeytype/releases/tag/v1.4.15)).
-- Linux signing uses [Monocypher](https://monocypher.org/) (ISC license), vendored under `third_party/monocypher/`.
 
 ## Disclaimer
 

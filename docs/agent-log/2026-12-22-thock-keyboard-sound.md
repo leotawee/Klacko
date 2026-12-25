@@ -291,3 +291,34 @@
 - **Action:** macOS skips `kCGKeyboardEventAutorepeat`, Windows plays only on the up-to-down change, Linux emits only on `value == 1`. No setting: a real keyboard clicks once. A held Backspace is silent too.
 - **Verified:** builds and tests on all three; uinput proof on Linux (press, repeats, release gives one byte).
 - **Not verified:** real auto-repeat on macOS and Windows.
+
+## [2026-12-25] 0.2.4: everything rewritten in Rust
+
+- **Action:** the Swift app, the C engines, the Windows app and installer DLL, the Linux command, helper and window, and the signing tool are now one Cargo workspace (`crates/`). The version lives in `Cargo.toml`; Makefiles and both workflows call cargo. Code by Haiku 5.5 subagents, constant-by-constant comparison by GLM 5.3 Flash, design, review and decisions by me.
+- **Why:** Leo's decision. Same system APIs as before (AudioUnit, XAudio2, ALSA; AppKit, Win32, GTK3), so the bugs already solved there stay solved.
+- **Rejected:** `cpal` for audio (hides the settings that fixed earlier bugs), a TLS crate (the systems have one), one shared GUI toolkit (Leo wants native windows).
+- **Verified:** Mac windows, menu row and icon pixel-identical to Swift in 11 states; Windows window identical except the version digits; Linux command 54 steps identical on arm64 and amd64; signed update installs through the real path on the Mac and five kinds of bad update are refused; MSI upgrades C to Rust, Rust to Rust and Rust to C; Linux CI steps from an empty Ubuntu 22.04 on both architectures; idle CPU on Windows about 0.5 s per minute, before about 3.9 s.
+- **Defects caught before release (each would have reached users):**
+  - macOS: wrong `NSItemReplacementDirectory` value; every self-update would have failed. The first tests skipped that step.
+  - Windows: the exe had a version resource but the MSI has no file version; the next update would have deleted Klacko. `tools/check-msi.sh` now refuses such an exe.
+  - macOS: event tap on the HID level instead of the session; a layer colour read that would have crashed on the first open of Settings.
+  - CI: `rust-toolchain.toml` did not list clippy, so a clean runner failed.
+- **Dead ends:** a Windows upgrade "failure 1603" was only the VM being shut down by another agent; one VM, one user. A comparison picture that showed differences was older than the fix: check file times before believing a picture.
+- **Lesson:** 📌 GENERAL: a test that enters below the public function proves little; the wrong constant sat exactly in the part the test stepped over.
+- **Lesson:** 📌 GENERAL: test the update *from* the version you are about to ship, not only to it. An updater bug cannot be fixed by an update.
+- **Not verified:** see the entry after the live tests.
+
+## [2026-12-25] 0.2.4: Windows downloads wrote to the wrong folder
+
+- **Defect:** the download worker read the packs folder from `app`, which is thread-local; on the worker it is empty, so packs went to the current directory (`C:\click4-nk-creams`) while the window said "got 6". Fixed: the folder is passed to the worker (`crates/klacko-win/src/download.rs`).
+- **How it slipped through:** compiler, clippy, a line-by-line audit and a comparison of every constant all passed. Only pressing download in the VM and looking at the folder showed it.
+- **Verified after the fix:** 0.2.3 and 0.2.4 driven by the same script give the same lines: slider keys, menu volume, download again with the user's `space.wav` kept, a second pack selected, Explorer restart message, no network. 0.2.4 also leaves no `.part` folder behind.
+- **Lesson:** 📌 GENERAL: check the effect (files on disk), not the message the program shows about it.
+- **Not verified:** sound output on Windows by ear or meter (the VM has no audio device), 200 % scaling, the live Mac app (Leo is using his copy), a real Linux desktop, the self-update from a published Rust release.
+
+## [2026-12-25] 0.2.4: live test on Leo's Mac, old sources removed
+
+- **Action:** with Leo's permission quit his 0.2.3, ran the Rust app, then restored his app, settings and LaunchAgent; deleted the C and Swift sources (kept in git history). `tools/icon.swift` is gone too: `assets/icon.icns` is the source now.
+- **Verified live:** the Accessibility grant carries over; a key press starts Klacko's audio and it stops when idle; silent when switched off; slider, pack choice, download, start at login, About, close and reopen, one instance, quit; no crash report. Footprint 26 MB, same as Swift.
+- **Verified live, updater:** a Rust build numbered 0.1.9 in `~/Applications` offered the published 0.2.3, downloaded it, checked it, replaced itself and restarted.
+- **Not verified:** Windows sound by ear or meter, 200 % scaling on Windows, a real Linux desktop, the update from a published 0.2.4.

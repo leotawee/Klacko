@@ -1,0 +1,15 @@
+[package]
+name = "klacko-cli"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish = false
+
+[[bin]]
+name = "klacko"
+path = "src/main.rs"
+
+[dependencies]
+klacko-core = { path = "../klacko-core" }
+libc = "=0.2.192"
+alsa = "=0.12.2"
