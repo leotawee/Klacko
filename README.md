@@ -31,7 +31,7 @@ sh install.sh uninstall  # remove everything, including the menu entry
 
 - Works in every app
 - Sound packs downloadable from inside the app, or bring your own `.wav` files
-- Start at login (macOS)
+- Start at login
 - Audio output stops when you stop typing
 - Single self-contained binaries; Linux needs ALSA (and GTK3 for `klacko-gui`) at runtime
 
@@ -105,13 +105,16 @@ Downloads are Ed25519-signed; the macOS installer also requires the release cert
 
 ## Building from source
 
+Klacko is written in Rust, with a native window on each system (AppKit, Win32, GTK3). The code is one Cargo workspace in `crates/`; `klacko-core` holds what every system shares.
+
 Needs [rustup](https://rustup.rs/) (`rust-toolchain.toml` pins the compiler). macOS also needs the Xcode Command Line Tools. Linux needs ALSA headers (`libasound2-dev`, `alsa-lib-devel` or `alsa-lib`) and, for `klacko-gui`, GTK3 dev files (`libgtk-3-dev` or `gtk3`). Windows builds need `brew install mingw-w64 msitools`.
 
 ```sh
 make                  # macOS: build/Klacko.app
 make install          # macOS: install into ~/Applications and open
-make -C linux         # Linux: linux/build/klacko and linux/build/klacko-keys
-make -C linux install # Linux: ~/.local/bin/klacko and /usr/local/libexec/klacko-keys
+make lint test        # macOS: run clippy and the tests (lint also checks the Windows code)
+make -C linux         # Linux: klacko, klacko-keys and (with GTK3) klacko-gui in linux/build/
+make -C linux install # Linux: into ~/.local/bin, and klacko-keys into /usr/local/libexec
 make -C linux test    # Linux: run the tests
 make uninstall / make -C linux uninstall
 ```

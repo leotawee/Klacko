@@ -322,3 +322,19 @@
 - **Verified live:** the Accessibility grant carries over; a key press starts Klacko's audio and it stops when idle; silent when switched off; slider, pack choice, download, start at login, About, close and reopen, one instance, quit; no crash report. Footprint 26 MB, same as Swift.
 - **Verified live, updater:** a Rust build numbered 0.1.9 in `~/Applications` offered the published 0.2.3, downloaded it, checked it, replaced itself and restarted.
 - **Not verified:** Windows sound by ear or meter, 200 % scaling on Windows, a real Linux desktop, the update from a published 0.2.4.
+
+## [2026-12-25] README: gaps left after the Rust rewrite
+
+- **Action:** README now says Klacko is written in Rust and where the code is, lists `klacko-gui` and the macOS checks under building, and no longer limits start at login to macOS.
+- **Why:** Leo asked whether the README was updated. PR #1 had changed the build and release sections only where they were wrong.
+- **Lesson:** after a rewrite, read the whole README against the Makefiles, not only the lines that mention removed files.
+
+## [2026-12-25] 0.2.4 published and checked
+
+- **Release:** the first `v0.2.4` tag was pushed before the merge and pointed at 0.2.3; nothing was published from it. The tag was moved to `169ee98` and the release published 9 files.
+- **Verified on the published files:** all four signatures, and a changed file is refused; the macOS certificate requirement is the same as in 0.2.3; the MSI passes `tools/check-msi.sh`.
+- **Verified updates from the published 0.2.3:** macOS and Windows (VM) through the app's own offer, Linux with `klacko update` in Ubuntu 22.04 containers on both architectures. A fresh Linux install works too.
+- **Mistake:** a second macOS run could not quit Leo's 0.2.3 because its own update offer was open, so the script pressed Update there and his copy in `/Applications` became 0.2.4. A test must check that the old app is gone before it goes on.
+- **Dead end:** Settings seemed to close by itself after the update. The system log shows mouse clicks: Leo was using the Mac at the same time.
+- **Known limit, same as 0.2.3:** `klacko update` without a terminal and without polkit leaves the old `klacko-keys` in place, prints the command to install it, and still exits 0.
+- **Not verified:** Windows sound on a real output device, 200 % scaling on Windows, a real Linux desktop and keyboard.
