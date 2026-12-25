@@ -33,7 +33,7 @@
     <Feature Id="Main" Title="Klacko" Level="1">
       <ComponentRef Id="App" />
     </Feature>
-    <!-- Both live in windows/installer.c. CloseKlacko runs before InstallValidate checks for files
+    <!-- Both live in crates/klacko-ca/src/lib.rs (built as klacko_ca.dll). CloseKlacko runs before InstallValidate checks for files
          in use; LaunchKlacko starts the new copy unless this is an uninstall or a silent install. -->
     <Binary Id="InstallerCA" SourceFile="build/Klacko-ca.dll" />
     <CustomAction Id="CloseKlacko" BinaryKey="InstallerCA" DllEntry="CloseKlacko" />
