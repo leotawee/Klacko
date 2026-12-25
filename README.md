@@ -1,6 +1,6 @@
 # Klacko
 
-Monkeytype-style keyboard sounds for every key you type, in any app.
+Monkeytype-style keyboard sounds for every key you type, in any app. Holding a key sounds once; auto-repeat is silent.
 
 On macOS Klacko lives in the menu bar and the Dock; a small settings window turns the sound on or off, sets the volume and picks a sound pack. On Linux it is a background command with no window.
 

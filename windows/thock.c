@@ -511,12 +511,11 @@ static unsigned next_random(void) {
     return state;
 }
 
-static void key_down(DWORD vk, bool repeat) {
+static void key_down(DWORD vk) {
     bool modifier = false;
     for (size_t i = 0; i < ARRAYSIZE(specials); i++) {
         if (specials[i].vk != vk) continue;
         modifier = specials[i].modifier;
-        if (modifier && repeat) return;
         for (int j = 0; j < nsounds; j++)
             if (!_stricmp(sounds[j].name, specials[i].name)) {
                 play(j);
@@ -532,7 +531,7 @@ static LRESULT CALLBACK on_key(int code, WPARAM w, LPARAM l) {
         const KBDLLHOOKSTRUCT *k = (const KBDLLHOOKSTRUCT *)l;
         bool press = w == WM_KEYDOWN || w == WM_SYSKEYDOWN;
         if (k->vkCode < 256) {
-            if (press && enabled) key_down(k->vkCode, down[k->vkCode]);
+            if (press && enabled && !down[k->vkCode]) key_down(k->vkCode); // auto-repeat sees down[] set and stays silent
             down[k->vkCode] = press;
         }
     }

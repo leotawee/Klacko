@@ -284,3 +284,10 @@
 - **Why:** Leo wants the numbering to continue from 0.2.x. The v0.3.0 release run failed, so nothing was published under that number.
 - **Failure:** `release.yml` copied the icon from `assets/icon.iconset/`, which `.gitignore` leaves out; it existed only on this Mac. The icon is now tracked as `linux/klacko.png`.
 - **Lesson:** 📌 GENERAL: rehearse CI from a fresh clone, not from the working folder; ignored files make local runs lie.
+
+## [2026-12-25] 0.2.3: a held key sounds once
+
+- **Why:** Leo holds WASD in games and every OS auto-repeat played a sound.
+- **Action:** macOS skips `kCGKeyboardEventAutorepeat`, Windows plays only on the up-to-down change, Linux emits only on `value == 1`. No setting: a real keyboard clicks once. A held Backspace is silent too.
+- **Verified:** builds and tests on all three; uinput proof on Linux (press, repeats, release gives one byte).
+- **Not verified:** real auto-repeat on macOS and Windows.

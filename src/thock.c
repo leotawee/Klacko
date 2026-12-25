@@ -292,7 +292,7 @@ static CGEventRef on_event(CGEventTapProxy p, CGEventType type, CGEventRef ev, v
     if (type == kCGEventTapDisabledByTimeout) { CGEventTapEnable(tap, true); return ev; }
     int key = (int)CGEventGetIntegerValueField(ev, kCGKeyboardEventKeycode);
     if (type == kCGEventKeyDown) {
-        play(pick(key));
+        if (!CGEventGetIntegerValueField(ev, kCGKeyboardEventAutorepeat)) play(pick(key)); // held keys repeat silently
     } else if (type == kCGEventFlagsChanged) {
         // A press raises the key's flag; Caps Lock keeps its flag until the next press, so
         // compare with the previous event. Modifiers without their own file stay silent.

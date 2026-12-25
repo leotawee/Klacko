@@ -5,8 +5,8 @@
 //
 // It writes exactly one byte to stdout per key press: 0 for an ordinary key, else the index
 // of a special sound (keys.h). It must never write key codes, device names or anything else,
-// so a program running it cannot learn which letters were typed. Autorepeat (value 2) counts
-// for non-modifier keys; releases are silent. Exits when its stdout reader goes away.
+// so a program running it cannot learn which letters were typed. Auto-repeat and releases
+// are silent: a held key sounds once. Exits when its stdout reader goes away.
 //
 // Libc only: no configuration files, no environment variables, no arguments that change what
 // it opens — every open below is hardcoded to /dev/input/event*.
@@ -115,13 +115,7 @@ int main(int argc, char **argv) {
                     if (ev->type != EV_KEY) continue;
                     if (ev->code >= BTN_MISC) continue; // combo devices: mouse buttons never click
                     int index = key_index(ev->code);
-                    if (ev->value == 1) emit((unsigned char)index);
-                    else if (ev->value == 2) {
-                        bool modifier = false;
-                        for (unsigned s = 0; s < sizeof KEY_SPECIALS / sizeof *KEY_SPECIALS; s++)
-                            if (KEY_SPECIALS[s].code == ev->code) modifier = KEY_SPECIALS[s].modifier;
-                        if (!modifier) emit((unsigned char)index); // repeats of a held letter count
-                    }
+                    if (ev->value == 1) emit((unsigned char)index); // auto-repeat (value 2) and releases stay silent
                 }
             }
         }
