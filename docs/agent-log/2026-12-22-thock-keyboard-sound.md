@@ -349,3 +349,14 @@
 - **Verified:** lint and tests on macOS and Linux, the Windows build; in containers a 503, a cut transfer, no audio device, `off`, an update from a build numbered 0.2.3 without sudo, and install.sh without sudo, with sudo refusing, normally and on uninstall; the macOS part of install.sh in a sandbox folder with stubbed system commands.
 - **Not verified:** the GTK window by eye, real sound and a real keyboard on Linux, sound on Windows.
 - **Lesson:** 📌 GENERAL: when a check moves from an exit code to a status code, keep both; they fail in different ways.
+
+## [2026-12-26] First key after a pause sounded late on macOS
+
+- **Action:** `IDLE_STOP_SECS` 5 -> 60 in klacko-mac-engine.
+- **Why:** Leo heard a delay on the first key after a pause. Audio IO stopped after 5 s idle and restarting it delays the sound. The 5 s came from 0.1.1, on a measured restart of 5-7 ms; it measures about 30 ms now.
+- **Result:** key to sound on the built-in speakers, including the latency macOS reports for them: about 25 ms with IO open (gaps up to 30 s), about 55 ms after a stop.
+- **Dead ends:** Bluetooth was blamed first (MeoPods report 171 ms), but the output had moved to the speakers. The Rust rewrite was suspected next: the 0.2.3 C engine and the 0.2.5 Rust engine measured the same (9.3 / 9.4 ms warm, 40.5 / 40.7 ms cold, without the speaker latency). Other apps' event taps add about 1 ms, rarely 40-60 ms.
+- **Not changed:** Linux also closes its device after 5 s; its reopen cost has not been measured.
+- **Lesson:** 📌 GENERAL: check which output device is active right before each audio measurement, and re-measure an old number before relying on it.
+- **Verified:** lint and tests; the real engine with its timer, volume 0: the press handler took 0.03 ms after 12 s and 55 s idle, audio was closed at 67 s, and the next press took 31 ms.
+- **Not verified:** the fix inside the installed app, by ear.

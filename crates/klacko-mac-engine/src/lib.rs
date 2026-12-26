@@ -26,7 +26,9 @@ use ffi::*;
 
 const PREFS: &CStr = c"io.github.vactuzx-dot.thock";
 const DEFAULT_VOLUME: f64 = 0.4;
-const IDLE_STOP_SECS: f64 = 5.0;
+/// Seconds without a key press before audio IO stops. Restarting it delays the next sound by about
+/// 30 ms, so short pauses in typing must not reach this; an open silent unit costs under 0.5% CPU.
+const IDLE_STOP_SECS: f64 = 60.0;
 const HOUSEKEEPING_SECS: f64 = 5.0;
 /// Keycode and the sound-file stem it plays. Stems are normalized before the index lookup.
 const SPECIAL_KEYS: &[(i64, &str)] = &[
