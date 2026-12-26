@@ -360,3 +360,4 @@
 - **Lesson:** 📌 GENERAL: check which output device is active right before each audio measurement, and re-measure an old number before relying on it.
 - **Verified:** lint and tests; the real engine with its timer, volume 0: the press handler took 0.03 ms after 12 s and 55 s idle, audio was closed at 67 s, and the next press took 31 ms.
 - **Not verified:** the fix inside the installed app, by ear.
+- **Update:** Leo installed the fixed build and confirmed by ear that the first key after a pause is no longer late. Version set to 0.2.6; lint, tests and the macOS and Windows builds pass.
